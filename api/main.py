@@ -9,7 +9,7 @@ to the Swagger UI at ``/docs``.  Run with::
     python -m api.main
 """
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import APIKeyHeader
@@ -24,7 +24,7 @@ from api.config.paths import FAVICON_PATH, ensure_dotenv
 from api.lib.templates import load_template
 from api.hw.telemetry import get_system_metrics
 from api.hw.power import system_poweroff, system_sleep
-from api.mc import slp, watchdog as mc_watchdog
+from api.mc import health as mc_health, slp, watchdog as mc_watchdog
 from api.mc.watchdog import watchdog_loop
 from api.net import state
 from api.net.duckdns_service import duckdns_loop
@@ -184,6 +184,19 @@ def post_sleep():
     if error:
         return JSONResponse(status_code=500, content={"status": "error", "detail": error})
     return {"sleep_triggered": "true"}
+
+
+@api_v1_router.get("/mc-server/health")
+async def get_mc_server_health(response: Response, lines: int = Query(20, ge=1, le=100)):
+    """Report live Minecraft service, host, socket and recent log diagnostics."""
+    response.headers["Cache-Control"] = "no-store"
+    if runtime.DEBUG:
+        sample = load_template("get-mc-server-health")
+        for key in ("lines", "warnings", "errors"):
+            sample["game_log"][key] = sample["game_log"][key][-lines:]
+        sample["journal"] = sample["journal"][-lines:]
+        return sample
+    return await mc_health.collect(runtime.MINECRAFT_SERVICE, runtime.MINECRAFT_PORT, lines)
 
 
 class WatchdogArmRequest(BaseModel):

@@ -22,10 +22,11 @@ cmd_poweroff(args)
 cmd_sleep(args)
     Put the Nexus API host to sleep.
 cmd_mc_server(args)
-    Arm, disarm, or inspect the Minecraft server watchdog.
+    Diagnose Minecraft or manage its watchdog.
 """
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,7 @@ import api.config.runtime as runtime
 from api.config.paths import DOTENV_PATH
 from api.cli.http_client import esp_post, nexus_delete, nexus_get, nexus_post
 from api.lib.durations import format_duration, parse_duration
+from api.lib.templates import load_template
 
 #: Human-readable text for each ``last_disarm_reason`` value in the
 #: watchdog status payload (see ``templates/get-mc-server-watchdog.jsonc``).
@@ -225,7 +227,7 @@ def cmd_sleep(args: argparse.Namespace) -> None:
 
 
 def cmd_mc_server(args: argparse.Namespace) -> None:
-    """Arm, disarm, or inspect the Minecraft server watchdog.
+    """Diagnose Minecraft or manage its watchdog.
 
     Dispatches on ``args.mc_command``; with no subcommand, prints the
     ``mc-server`` help and exits 1.
@@ -234,6 +236,7 @@ def cmd_mc_server(args: argparse.Namespace) -> None:
         "active": _cmd_mc_server_active,
         "disable": _cmd_mc_server_disable,
         "status": _cmd_mc_server_status,
+        "health": _cmd_mc_server_health,
     }
     handler = handlers.get(args.mc_command)
     if not handler:
@@ -242,8 +245,8 @@ def cmd_mc_server(args: argparse.Namespace) -> None:
     handler(args)
 
 
-def _watchdog_request(method, *call_args, **call_kwargs) -> dict:
-    """Call a watchdog HTTP helper (``nexus_post``/``get``/``delete``),
+def _mc_request(method, *call_args, **call_kwargs) -> dict:
+    """Call a Minecraft HTTP helper (``nexus_post``/``get``/``delete``),
     print and exit 1 on a network error or non-2xx response, else return
     the parsed JSON body.
     """
@@ -253,7 +256,7 @@ def _watchdog_request(method, *call_args, **call_kwargs) -> dict:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     if resp.status_code // 100 != 2:
-        _print_watchdog_error(resp)
+        _print_mc_error(resp)
         sys.exit(1)
     return resp.json()
 
@@ -289,7 +292,7 @@ def _cmd_mc_server_active(args: argparse.Namespace) -> None:
         )
         return
 
-    _print_watchdog_status(_watchdog_request(nexus_post, "mc-server/watchdog", json=body))
+    _print_watchdog_status(_mc_request(nexus_post, "mc-server/watchdog", json=body))
 
 
 def _cmd_mc_server_disable(args: argparse.Namespace) -> None:
@@ -313,7 +316,7 @@ def _cmd_mc_server_disable(args: argparse.Namespace) -> None:
         )
         return
 
-    _print_watchdog_status(_watchdog_request(nexus_delete, "mc-server/watchdog"))
+    _print_watchdog_status(_mc_request(nexus_delete, "mc-server/watchdog"))
 
 
 def _cmd_mc_server_status(args: argparse.Namespace) -> None:
@@ -323,7 +326,86 @@ def _cmd_mc_server_status(args: argparse.Namespace) -> None:
         _print_watchdog_status(_debug_watchdog_payload())
         return
 
-    _print_watchdog_status(_watchdog_request(nexus_get, "mc-server/watchdog"))
+    _print_watchdog_status(_mc_request(nexus_get, "mc-server/watchdog"))
+
+
+def _cmd_mc_server_health(args: argparse.Namespace) -> None:
+    """Fetch one health snapshot and print it as text or JSON."""
+    lines = args.lines if args.lines is not None else 20
+    if not 1 <= lines <= 100:
+        print("Error: --lines must be between 1 and 100.", file=sys.stderr)
+        sys.exit(2)
+    if runtime.DEBUG:
+        print("[DEBUG] Showing sample Minecraft health data.", file=sys.stderr)
+        data = load_template("get-mc-server-health")
+        for key in ("lines", "warnings", "errors"):
+            data["game_log"][key] = data["game_log"][key][-lines:]
+        data["journal"] = data["journal"][-lines:]
+    else:
+        data = _mc_request(nexus_get, f"mc-server/health?lines={lines}", timeout=10)
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        _print_mc_health(data)
+
+
+def _endpoint(address: dict) -> str:
+    host = address["host"] or "*"
+    return f"[{host}]:{address['port']}" if ":" in host else f"{host}:{address['port']}"
+
+
+def _gib(size: int) -> str:
+    return f"{size / 1024**3:.2f} GiB"
+
+
+def _print_mc_health(data: dict) -> None:
+    service, minecraft, host = data["service"], data["minecraft"], data["host"]
+    config = data["configured"]
+    listeners = ", ".join(_endpoint(item) for item in data["listeners"])
+    print(f"Snapshot     {data['timestamp']}")
+    print(f"Service      {service['unit']} · {service['active_state']}/{service['sub_state']}")
+    print(f"Configured   {_endpoint(config)} ({config['source']})")
+    print(f"Listening    {listeners or 'No JVM TCP listeners detected'}")
+    print(f"Public IPv4  {data['public_ip'] or 'Unavailable'}")
+    if minecraft["online"]:
+        print(f"Minecraft    {_endpoint(minecraft)} · {minecraft['version']} · "
+              f"{minecraft['players_online']}/{minecraft['players_max']} players · "
+              f"{minecraft['latency_ms']:.1f} ms")
+    else:
+        print(f"Minecraft    {_endpoint(minecraft)} · No status response ({minecraft['error']})")
+
+    load = " / ".join(f"{value:.2f}" for value in host["load_average"])
+    print(f"Host CPU     {host['cpu_percent']:.1f}% · {host['logical_cpus']} logical CPUs · load {load} (1/5/15 min)")
+    print(f"Host RAM     {_gib(host['memory_available_bytes'])} available / {_gib(host['memory_total_bytes'])}")
+    print(f"Host swap    {_gib(host['swap_used_bytes'])} used / {_gib(host['swap_total_bytes'])}")
+    for java in data["java"]:
+        print(f"Java PID {java['pid']} · CPU {java['cpu_percent']:.1f}% · RAM {_gib(java['rss_bytes'])} RSS")
+    if data["disk"]:
+        disk = data["disk"]
+        print(f"Server disk  {_gib(disk['free_bytes'])} free / {_gib(disk['total_bytes'])} · {disk['used_percent']:.1f}% used")
+
+    if data["issues"]:
+        print("\nUnavailable diagnostics")
+        for name, error in data["issues"].items():
+            print(f"  {name}  {error}")
+
+    game_log = data["game_log"]
+    if game_log is not None:
+        counts = game_log["counts"]
+        print(f"\nRecent Minecraft log sample · {counts['warnings']} warnings, "
+              f"{counts['errors']} errors, {counts['tick_overruns']} tick overruns")
+        for line in game_log["lines"]:
+            print(f"  {line}")
+        for level in ("errors", "warnings"):
+            earlier = [line for line in game_log[level] if line not in game_log["lines"]]
+            if earlier:
+                print(f"\nEarlier {level} in the same sample")
+                for line in earlier:
+                    print(f"  {line}")
+    if data["journal"]:
+        print("\nSystemd journal")
+        for line in data["journal"]:
+            print(f"  {line}")
 
 
 def _debug_watchdog_payload(**overrides) -> dict:
@@ -351,8 +433,8 @@ def _debug_watchdog_payload(**overrides) -> dict:
     return payload
 
 
-def _print_watchdog_error(resp) -> None:
-    """Print a failed watchdog response's detail to stderr. FastAPI's 422
+def _print_mc_error(resp) -> None:
+    """Print a failed Minecraft API response's detail to stderr. FastAPI's 422
     errors carry ``detail`` as a list of ``{"loc": [...], "msg": ...}``;
     render those readably instead of dumping the raw list.
     """
