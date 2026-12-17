@@ -59,7 +59,7 @@ class TestRestart:
             "--no-ask-password",
         ]
         assert kwargs["check"] is True
-        assert kwargs["timeout"] == 60
+        assert kwargs["timeout"] == 120
 
     def test_called_process_error_returns_stderr(self):
         error = subprocess.CalledProcessError(
