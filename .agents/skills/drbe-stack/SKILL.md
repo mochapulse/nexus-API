@@ -22,13 +22,13 @@ conventions win; never migrate layout, tools, or language unless asked.
   only when the user says so explicitly. A user interface in Spanish is exempt: its visible text may
   be Spanish, while its code and comments stay English. Do not translate existing code unasked.
 - **Version.** The `VERSION` file at the repository root is the only source of the version (see
-  [drbe-git-flow](../drbe-git-flow/SKILL.md)). Manifests read it; they never hold a literal
+  [drbe-git-flow](../drbe-git-flow/SKILL.md)). Manifests read it (Rust: `build.rs`); they never hold a literal
   version, and subsystems have no versions of their own. Each reference shows how.
 - **Subsystems.** One subsystem is `src/<package>/` for every language (C/C++ may use `src/` with
-  the layout in [cpp](references/cpp.md)). Typical folders: `config/`, `lib/`, one folder per
+  the layout in [cpp](references/cpp.md); a Rust crate is `src/` itself, see [rust](references/rust.md)). Typical folders: `config/`, `lib/`, one folder per
   functional layer, and `hal/` only when the subsystem talks to hardware.
-- **Entry points.** Python: `__main__.py` calls `main()` from `main.py`. TypeScript: `main.ts`, or
-  `main.tsx` plus `index.html` for a UI. C/C++: `main.cpp` or `main.c`. Every entry point is a real
+- **Entry points.** Python: `__main__.py` calls `main()` from `main.py`. Rust: `src/main.rs`.
+  TypeScript: `main.ts`, or `main.tsx` plus `index.html` for a UI. C/C++: `main.cpp` or `main.c`. Every entry point is a real
   runnable program, not a stub that prints instructions.
 - **Program home.** Every program keeps all its data (databases, config, caches, logs, state) in
   `~/.<program>`. Resolve it in one module (`config/paths`), create it on first run and never at
@@ -45,11 +45,12 @@ conventions win; never migrate layout, tools, or language unless asked.
   to treat the released version as mature; before the first release, assume it is not. Small
   development tasks and their acceptance criteria never need it.
 - **Logger.** Use the logger in `assets/` and never `print` or bare `console.log`. Copy it into
-  `config/` and use it as `log = get_logger(__name__)` or `getLogger("<package>.<module>")`. Output:
+  `config/` and use it as `log = get_logger(__name__)`, `getLogger("<package>.<module>")`, or in Rust `config::logger::init()` plus `tracing` macros. Output:
   `[YYYY-MM-DD HH:MM:SS.mmm] LEVEL name.func message` on stderr, colors off with `NO_COLOR`. For
   another language, port the format and behavior; do not invent a new one. If the repository already
   has a logger, ask before replacing it.
-- **Tools.** Python with uv, pytest, ruff, and strict mypy. TypeScript with pnpm, vitest, eslint, and
+- **Tools.** Python with uv, pytest, ruff, and strict mypy. Rust with cargo, rustfmt, and clippy.
+  TypeScript with pnpm, vitest, eslint, and
   prettier. C/C++ with CMake, presets, and clangd. No `requirements.txt`, no npm or yarn lockfile.
   Install scripts go in `install/`, deploy scripts in `cmd/`, systemd units in `daemon/`, and
   Dockerfiles in `container/`.
@@ -70,6 +71,7 @@ Read only the ones for the language or concern at hand.
 | File | Read when |
 |------|-----------|
 | [references/python.md](references/python.md) | Python subsystem, uv, FastAPI entry point |
+| [references/rust.md](references/rust.md) | Rust subsystem, cargo, installers |
 | [references/typescript.md](references/typescript.md) | TypeScript or Vite + React subsystem |
 | [references/cpp.md](references/cpp.md) | C or C++ build, CMake, clangd |
 | [references/web.md](references/web.md) | Web stack, database choice |
@@ -84,6 +86,9 @@ the ones in comments and docstrings.
 |-------|-------------|
 | `assets/python/logger.py`, `runtime.py`, `paths.py` | `src/<package>/config/` |
 | `assets/python/pyproject.toml` | repository root |
+| `assets/rust/config/*.rs` (logger, paths, runtime, mod) | `src/config/` |
+| `assets/rust/main.rs`, `assets/rust/shared/mod.rs` | `src/` and `src/shared/` |
+| `assets/rust/Cargo.toml`, `build.rs`, `rustfmt.toml` | repository root |
 | `assets/typescript/logger.ts`, `runtime.ts`, `paths.ts` | `src/<package>/config/` |
 | `assets/typescript/tsconfig.json`, `vite.config.ts` | `src/<package>/` |
 | `assets/cpp/CMakeLists.txt`, `CMakePresets.json`, `.clangd` | repository root |
