@@ -1,0 +1,11 @@
+# BEGIN drbe-template
+# Subagent files generated per session from .agents/roles/ (drbe-agents-orchestrator)
+.claude/agents/drbe-agents-*.md
+.codex/agents/drbe-agents-*.toml
+.opencode/agents/drbe-agents-*.md
+.pi/agents/drbe-agents-*.md
+
+# Local tool caches created at session start
+.atl/
+lancedb/
+# END drbe-template
