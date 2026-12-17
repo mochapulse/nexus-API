@@ -16,7 +16,7 @@ telemetry   Launch a TUI dashboard (default: Nexus).
 health      Print the Nexus API health status.
 poweroff    Power off the Nexus API host.
 sleep       Put the Nexus API host to sleep.
-mc-server   Arm, disarm, or inspect the Minecraft server watchdog
+mc-server   Diagnose Minecraft or manage its watchdog
             (``active``, ``disable``, ``status`` subcommands).
 """
 
@@ -86,6 +86,8 @@ examples:
                             Disarm the watchdog now
   nexus-API mc-server status
                             Show watchdog status
+  nexus-API mc-server health --lines 40
+                            Show Minecraft service, load, network and logs
 """
 
     parser = argparse.ArgumentParser(
@@ -144,8 +146,8 @@ examples:
 
     mc_server = sub.add_parser(
         "mc-server",
-        help="Arm, disarm, or inspect the Minecraft server watchdog.",
-        description="Arm the server-side Minecraft watchdog, disarm it, or check its status.",
+        help="Diagnose Minecraft or manage its watchdog.",
+        description="Inspect Minecraft health or manage the server-side watchdog.",
     )
     # Printed when `mc-server` is invoked with no subcommand.
     mc_server.set_defaults(mc_parser=mc_server)
@@ -177,6 +179,9 @@ examples:
         help="Show the watchdog status.",
         description="Armed state, time remaining, empty counter, players, restart history.",
     )
+    mc_health = mc_sub.add_parser("health", help="Show live Minecraft diagnostics.")
+    mc_health.add_argument("--lines", type=int, help="Lines per log section (1–100, default 20).")
+    mc_health.add_argument("-j", "--json", action="store_true", help="Print the raw JSON snapshot.")
 
     return parser
 
@@ -190,9 +195,11 @@ def main() -> None:
 
     from api.cli.http_client import _NEXUS_BASE, _ESP_BASE
 
-    print(f"Nexus API: {_NEXUS_BASE}")
-    if runtime.ESP_IP:
-        print(f"ESP32:     {_ESP_BASE}")
+    health_json = args.command == "mc-server" and args.mc_command == "health" and args.json
+    if not health_json:
+        print(f"Nexus API: {_NEXUS_BASE}")
+        if runtime.ESP_IP:
+            print(f"ESP32:     {_ESP_BASE}")
 
     if not args.command:
         parser.print_help()

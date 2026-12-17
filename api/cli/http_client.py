@@ -40,13 +40,15 @@ _esp_client = httpx.Client(
 )
 
 
-def nexus_get(path: str) -> httpx.Response:
+def nexus_get(path: str, *, timeout: float | httpx.Timeout = _NEXUS_TIMEOUT) -> httpx.Response:
     """GET ``/api/v1/{path}`` on the Nexus API server.
 
     Parameters
     ----------
     path : str
         Endpoint path without the ``/api/v1`` prefix (e.g. ``"health"``).
+    timeout : float or httpx.Timeout
+        HTTP request timeout.
 
     Returns:
         :class:`httpx.Response` — caller should handle status codes.
@@ -54,6 +56,7 @@ def nexus_get(path: str) -> httpx.Response:
     return _nexus_client.get(
         f"{_NEXUS_BASE}/{path}",
         headers={"X-API-Key": runtime.API_KEY},
+        timeout=timeout,
     )
 
 

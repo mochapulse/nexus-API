@@ -300,6 +300,7 @@ python -m api.cli <command> [args]
 | `mc-server active <D> [threshold <T>]` | Arm the Minecraft watchdog | Nexus API |
 | `mc-server disable` | Disarm the Minecraft watchdog | Nexus API |
 | `mc-server status` | Show Minecraft watchdog status | Nexus API |
+| `mc-server health [--lines N] [-j]` | Show live Minecraft diagnostics | Nexus API |
 
 ### Telemetry TUI
 
@@ -362,6 +363,36 @@ manually — see `cmd/install.sh`), and restart the service:
 ```bash
 sudo systemctl restart nexus-api
 ```
+
+### Minecraft server health
+
+```bash
+nexus-API mc-server health
+nexus-API mc-server health --lines 50
+nexus-API mc-server health -j
+```
+
+The command reads a snapshot from the authenticated
+`GET /api/v1/mc-server/health` endpoint. It reports the systemd unit state,
+the bind address and port from `server.properties`, the JVM's TCP listeners,
+and a local Minecraft Java status probe with version, players and latency.
+The public IPv4 is the Nexus host's Internet-facing address as seen by an
+IP lookup service. To verify that players can connect through the router,
+probe the published port from another network.
+
+Host CPU is sampled over about 250 ms. Compare the 1-, 5- and 15-minute load
+averages with the number of logical CPUs. The JVM CPU percentage is relative
+to one CPU, so it can exceed 100%. JVM RAM is resident memory (RSS) and
+includes more than the Java heap. The output also shows host RAM available,
+swap usage, and free space on the filesystem containing the Minecraft server.
+
+`--lines` controls the number of lines displayed per log section (1–100,
+default 20). The command shows the tail of `logs/latest.log`, warnings and
+errors from the same bounded sample (up to 128 KiB), and recent unit journal
+entries. Repeated `Can't keep up!` warnings indicate tick overruns. Compare
+them with resource usage during the slowdown. The Nexus API user needs
+read access to the Minecraft working directory and unit journal. In
+`DEBUG` mode the command displays sample data.
 
 ### CLI Workstation Deploy
 
