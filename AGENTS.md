@@ -20,6 +20,12 @@ Code and code comments are always English. Documentation is English unless the u
 for Spanish. A user interface in Spanish is exempt; its code and comments stay English.
 <!-- END drbe-template -->
 
+## Language rules for this project
+
+All code and files are in English: source, comments, documentation, commit messages, and any other
+file. Talk to the user in Spanish only if the user writes in Spanish or asks for it. Never mix the
+two languages in one reply (no Spanglish): each reply is entirely English or entirely Spanish.
+
 ## Legacy code reference
 
 This repository is a from-scratch, improved rewrite of the legacy project at
