@@ -1,0 +1,448 @@
+#!/usr/bin/env bash
+# nexus_api installer for Linux (and macOS source builds). Nothing is cloned.
+#
+#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --main
+#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --feat/mybranch
+#
+# Run it with --help for every option.
+
+# Parsed by any POSIX shell, so a wrong interpreter gets a clear message instead of a syntax error.
+[ -n "${BASH_VERSION:-}" ] || { echo "nexus_api install: run this script with bash" >&2; exit 1; }
+
+set -euo pipefail
+
+REPO_SLUG="${NEXUS_API_REPO:-mochapulse/nexus-API}"
+PROGRAM="nexus_api"
+LOG_NAME="nexus_api.install"
+MIN_RUST="1.87"
+SENTINEL_BEGIN="# >>> nexus_api >>>"
+SENTINEL_END="# <<< nexus_api <<<"
+
+# ── Logger (drbe-stack format) ─────────────────────────────────────────
+# [YYYY-MM-DD HH:MM:SS.mmm] LEVEL name.func message   on stderr.
+# Timezone America/Bogota (UTC when the zone is unknown). NO_COLOR turns colors off,
+# FORCE_COLOR turns them on, otherwise they show only on a terminal.
+VERBOSE=0
+
+if [ -n "${NO_COLOR:-}" ]; then
+    USE_COLOR=0
+elif [ -n "${FORCE_COLOR:-}" ] || [ -t 2 ]; then
+    USE_COLOR=1
+else
+    USE_COLOR=0
+fi
+
+_stamp() {
+    local out
+    out="$(TZ=America/Bogota date '+%Y-%m-%d %H:%M:%S.%N' 2>/dev/null || true)"
+    case "$out" in
+        *.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) printf '%s' "${out%??????}" ;;
+        *) printf '%s.000' "$(TZ=America/Bogota date '+%Y-%m-%d %H:%M:%S')" ;;
+    esac
+}
+
+_log() {
+    local level="$1" color="$2" func="${FUNCNAME[2]:-main}"
+    shift 2
+    if [ "$USE_COLOR" -eq 1 ]; then
+        printf '[%s] \033[%sm%s\033[0m \033[2m%s.%s\033[0m %s\n' \
+            "$(_stamp)" "$color" "$level" "$LOG_NAME" "$func" "$*" >&2
+    else
+        printf '[%s] %s %s.%s %s\n' "$(_stamp)" "$level" "$LOG_NAME" "$func" "$*" >&2
+    fi
+}
+
+log_debug() { if [ "$VERBOSE" -eq 1 ]; then _log DEBUG 90 "$@"; fi; }
+log_info()  { _log INFO 35 "$@"; }
+log_warn()  { _log WARNING 33 "$@"; }
+log_error() { _log ERROR 31 "$@"; }
+die()       { log_error "$@"; exit 1; }
+
+# ── Options ────────────────────────────────────────────────────────────
+MODE="release"      # release | branch
+REF=""              # release tag (empty = latest) or branch name
+PREFIX="${HOME}/.local"
+ACTION="install"
+
+usage() {
+    cat <<EOF
+Usage: install.sh [option]
+
+Source (default: the latest GitHub Release):
+  --release <tag>      install that release, for example v0.0.1
+  --main               build the latest commit of main (no release needed)
+  --<type>/<name>      build the latest commit of that branch, for example --feat/mybranch
+  --branch <name>      same, for any branch name
+
+Other options:
+  --prefix <dir>       install under <dir>/bin (default: ~/.local)
+  --uninstall          remove the binary and the PATH entry (data in ~/.nexus_api is kept)
+  --verbose            show debug messages
+  -h, --help           show this help
+
+Piped: curl -fsSL <raw install.sh url> | bash -s -- --main
+Environment: NEXUS_API_REPO=owner/name (default mochapulse/nexus-API), GITHUB_TOKEN (API limits)
+EOF
+}
+
+parse_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --main) MODE="branch"; REF="main" ;;
+            --branch)
+                [ $# -ge 2 ] || die "--branch needs a branch name"
+                MODE="branch"; REF="$2"; shift ;;
+            --branch=*) MODE="branch"; REF="${1#--branch=}" ;;
+            --release)
+                [ $# -ge 2 ] || die "--release needs a tag, for example v0.0.1"
+                MODE="release"; REF="$2"; shift ;;
+            --release=*) MODE="release"; REF="${1#--release=}" ;;
+            --prefix)
+                [ $# -ge 2 ] || die "--prefix needs a directory"
+                PREFIX="$2"; shift ;;
+            --prefix=*) PREFIX="${1#--prefix=}" ;;
+            --uninstall) ACTION="uninstall" ;;
+            --verbose|-v) VERBOSE=1 ;;
+            -h|--help) usage; exit 0 ;;
+            --*/*) MODE="branch"; REF="${1#--}" ;;
+            *) usage >&2; die "unknown option: $1 (for a branch use --branch <name>)" ;;
+        esac
+        shift
+    done
+    [ -n "$PREFIX" ] || die "--prefix must not be empty"
+    if [ "$MODE" = "branch" ] && [ -z "$REF" ]; then die "empty branch name"; fi
+    return 0
+}
+
+# ── Platform detection ─────────────────────────────────────────────────
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+PM=""           # apt | dnf | yum | zypper | pacman | apk | brew | none
+DISTRO="unknown"
+SUDO=""
+
+detect_distro() {
+    if [ "$OS" = "Darwin" ]; then
+        DISTRO="macos"
+        if command -v brew >/dev/null 2>&1; then PM="brew"; else PM="none"; fi
+        return
+    fi
+    local id="" like=""
+    if [ -r /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        id="$(. /etc/os-release && printf '%s' "${ID:-}")"
+        # shellcheck disable=SC1091
+        like="$(. /etc/os-release && printf '%s' "${ID_LIKE:-}")"
+    fi
+    DISTRO="${id:-unknown}"
+    case " $id $like " in
+        *" debian "*|*" ubuntu "*) PM="apt" ;;
+        *" fedora "*|*" rhel "*|*" centos "*)
+            if command -v dnf >/dev/null 2>&1; then PM="dnf"; else PM="yum"; fi ;;
+        *" suse "*|*" opensuse "*|*" sles "*) PM="zypper" ;;
+        *" arch "*) PM="pacman" ;;
+        *" alpine "*) PM="apk" ;;
+    esac
+    if [ -z "$PM" ]; then
+        local candidate
+        for candidate in apt-get dnf yum zypper pacman apk; do
+            if command -v "$candidate" >/dev/null 2>&1; then
+                PM="${candidate/apt-get/apt}"
+                break
+            fi
+        done
+    fi
+    PM="${PM:-none}"
+}
+
+is_musl() {
+    local info=""
+    if command -v ldd >/dev/null 2>&1; then info="$(ldd --version 2>&1 || true)"; fi
+    case "$info" in *[Mm][Uu][Ss][Ll]*) return 0 ;; esac
+    ls /lib/ld-musl-* >/dev/null 2>&1
+}
+
+release_asset_supported() {
+    [ "$OS" = "Linux" ] || return 1
+    case "$ARCH" in x86_64|amd64) ;; *) return 1 ;; esac
+    ! is_musl
+}
+
+# ── Packages ───────────────────────────────────────────────────────────
+need_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        SUDO=""
+    elif command -v sudo >/dev/null 2>&1; then
+        SUDO="sudo"
+    else
+        die "need root to install: $*. Install it and run this script again."
+    fi
+}
+
+# pkg_install <logical name>...   logical names: curl tar certs toolchain
+pkg_install() {
+    local logical="$1" pkgs=""
+    case "$PM:$logical" in
+        apt:curl) pkgs="curl" ;;           apt:tar) pkgs="tar" ;;
+        apt:certs) pkgs="ca-certificates" ;; apt:toolchain) pkgs="build-essential" ;;
+        dnf:curl|yum:curl) pkgs="curl" ;;  dnf:tar|yum:tar) pkgs="tar" ;;
+        dnf:certs|yum:certs) pkgs="ca-certificates" ;; dnf:toolchain|yum:toolchain) pkgs="gcc" ;;
+        zypper:curl) pkgs="curl" ;;        zypper:tar) pkgs="tar" ;;
+        zypper:certs) pkgs="ca-certificates" ;; zypper:toolchain) pkgs="gcc" ;;
+        pacman:curl) pkgs="curl" ;;        pacman:tar) pkgs="tar" ;;
+        pacman:certs) pkgs="ca-certificates" ;; pacman:toolchain) pkgs="gcc" ;;
+        apk:curl) pkgs="curl" ;;           apk:tar) pkgs="tar" ;;
+        apk:certs) pkgs="ca-certificates" ;; apk:toolchain) pkgs="gcc musl-dev" ;;
+        *) die "cannot install '$logical' automatically (distro ${DISTRO}, package manager ${PM}); install it manually and run again" ;;
+    esac
+    need_root "$pkgs"
+    log_info "Installing ${pkgs} with ${PM}"
+    # shellcheck disable=SC2086  # $pkgs is a deliberate word list
+    case "$PM" in
+        apt) $SUDO apt-get update -y </dev/null && $SUDO apt-get install -y --no-install-recommends $pkgs </dev/null ;;
+        dnf) $SUDO dnf install -y $pkgs </dev/null ;;
+        yum) $SUDO yum install -y $pkgs </dev/null ;;
+        zypper) $SUDO zypper --non-interactive install $pkgs </dev/null ;;
+        pacman) $SUDO pacman -Sy --noconfirm --needed $pkgs </dev/null ;;
+        apk) $SUDO apk add --no-cache $pkgs </dev/null ;;
+    esac
+}
+
+ensure_downloader() {
+    if command -v curl >/dev/null 2>&1; then
+        log_debug "curl found"
+    elif command -v wget >/dev/null 2>&1; then
+        log_debug "wget found"
+    else
+        log_warn "Neither curl nor wget found"
+        pkg_install curl
+    fi
+}
+
+ensure_base_tools() {
+    ensure_downloader
+    command -v tar >/dev/null 2>&1 || pkg_install tar
+    # curl and wget both need the system CA bundle to reach GitHub over HTTPS.
+    if [ ! -e /etc/ssl/certs/ca-certificates.crt ] && [ ! -e /etc/pki/tls/certs/ca-bundle.crt ] \
+        && [ ! -e /etc/ssl/ca-bundle.pem ] && [ ! -d /etc/ssl/certs ] && [ "$OS" = "Linux" ]; then
+        pkg_install certs
+    fi
+}
+
+# fetch <url> <output file>   (stdout when the file is "-")
+fetch() {
+    local url="$1" out="$2" auth=()
+    log_debug "GET ${url}"
+    if command -v curl >/dev/null 2>&1; then
+        [ -z "${GITHUB_TOKEN:-}" ] || auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+        curl -fsSL --retry 3 ${auth[@]+"${auth[@]}"} -o "$out" "$url"
+    else
+        [ -z "${GITHUB_TOKEN:-}" ] || auth=(--header="Authorization: Bearer ${GITHUB_TOKEN}")
+        wget -q ${auth[@]+"${auth[@]}"} -O "$out" "$url"
+    fi
+}
+
+# ── Rust toolchain (source builds only) ────────────────────────────────
+rust_ok() {
+    command -v cargo >/dev/null 2>&1 || return 1
+    local ver major minor want_major want_minor
+    ver="$(rustc --version 2>/dev/null | sed -E 's/^rustc ([0-9]+)\.([0-9]+).*/\1 \2/')"
+    [ -n "$ver" ] || return 1
+    major="${ver%% *}"; minor="${ver##* }"
+    want_major="${MIN_RUST%%.*}"; want_minor="${MIN_RUST##*.}"
+    [ "$major" -gt "$want_major" ] || { [ "$major" -eq "$want_major" ] && [ "$minor" -ge "$want_minor" ]; }
+}
+
+ensure_rust() {
+    # A C compiler and linker first: rustc itself needs them (on Alpine it does not even start without).
+    command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || pkg_install toolchain
+    # shellcheck disable=SC1091
+    [ ! -r "${HOME}/.cargo/env" ] || . "${HOME}/.cargo/env"
+    if rust_ok; then
+        log_info "Rust found: $(rustc --version)"
+    elif command -v rustup >/dev/null 2>&1; then
+        log_info "Updating Rust (need ${MIN_RUST} or newer)"
+        rustup update stable </dev/null
+    else
+        log_info "Installing Rust with rustup (need ${MIN_RUST} or newer)"
+        local script="${WORK}/rustup-init.sh"
+        fetch "https://sh.rustup.rs" "$script"
+        sh "$script" -y --profile minimal --no-modify-path </dev/null
+        # shellcheck disable=SC1091
+        . "${HOME}/.cargo/env"
+    fi
+    rust_ok || die "Rust ${MIN_RUST} or newer is required to build from source"
+}
+
+# ── Resolve and download ───────────────────────────────────────────────
+# The /releases/latest redirect needs no API call, so it is not subject to the API rate limit.
+latest_release_tag() {
+    local url="https://github.com/${REPO_SLUG}/releases/latest" final="" tag="" body="${WORK}/latest.json"
+    if command -v curl >/dev/null 2>&1; then
+        final="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$url" 2>/dev/null || true)"
+    else
+        final="$(wget -q -S --spider --max-redirect=0 "$url" 2>&1 | sed -n -E 's/^ *[Ll]ocation: *//Ip' | tr -d '\r' | head -n 1 || true)"
+    fi
+    case "$final" in */releases/tag/*) tag="${final##*/releases/tag/}" ;; esac
+    if [ -z "$tag" ]; then
+        log_debug "no redirect from ${url}; asking the API"
+        fetch "https://api.github.com/repos/${REPO_SLUG}/releases/latest" "$body" \
+            || die "cannot read the latest release of ${REPO_SLUG} (is there a release? set GITHUB_TOKEN if rate limited)"
+        tag="$(sed -n -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$body" | head -n 1)"
+    fi
+    [ -n "$tag" ] || die "the latest release of ${REPO_SLUG} has no tag"
+    printf '%s' "$tag"
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    else shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+install_binary() {
+    local bin="$1" dest="${PREFIX}/bin"
+    mkdir -p "$dest"
+    install -m 0755 "$bin" "${dest}/${PROGRAM}"
+    log_info "Installed ${dest}/${PROGRAM}"
+}
+
+install_release_asset() {
+    local tag="$1" version="${1#v}" name base sums asset want got
+    name="${PROGRAM}-${version}-x86_64-unknown-linux-gnu"
+    base="https://github.com/${REPO_SLUG}/releases/download/${tag}"
+    asset="${WORK}/${name}.tar.gz"
+    sums="${WORK}/SHA256SUMS"
+    log_info "Downloading ${name}.tar.gz"
+    fetch "${base}/${name}.tar.gz" "$asset" || die "release ${tag} has no asset ${name}.tar.gz"
+    if fetch "${base}/SHA256SUMS" "$sums"; then
+        want="$(grep " ${name}.tar.gz\$" "$sums" | cut -d' ' -f1 || true)"
+        got="$(sha256_of "$asset")"
+        [ -n "$want" ] || die "SHA256SUMS has no entry for ${name}.tar.gz"
+        [ "$want" = "$got" ] || die "checksum mismatch for ${name}.tar.gz"
+        log_info "Checksum verified"
+    else
+        log_warn "SHA256SUMS not found for ${tag}; skipping verification"
+    fi
+    tar -xzf "$asset" -C "$WORK"
+    install_binary "${WORK}/${name}/${PROGRAM}"
+}
+
+build_from_archive() {
+    local url="$1" label="$2" archive="${WORK}/source.tar.gz" src
+    log_info "Downloading the source of ${label}"
+    fetch "$url" "$archive" || die "cannot download the source of ${label} (does it exist?)"
+    ensure_rust
+    mkdir -p "${WORK}/src"
+    tar -xzf "$archive" -C "${WORK}/src"
+    src="$(find "${WORK}/src" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    [ -f "${src}/Cargo.toml" ] || die "${label} has no Cargo.toml: it is not the Rust version of the project"
+    log_info "Building ${PROGRAM} (cargo build --release); this takes a few minutes"
+    (cd "$src" && cargo build --release --locked </dev/null)
+    install_binary "${src}/target/release/${PROGRAM}"
+}
+
+branch_commit() {
+    local out="${WORK}/commit.txt" api="https://api.github.com/repos/${REPO_SLUG}/commits/${1}" auth=()
+    if command -v curl >/dev/null 2>&1; then
+        [ -z "${GITHUB_TOKEN:-}" ] || auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+        curl -fsSL -H "Accept: application/vnd.github.sha" ${auth[@]+"${auth[@]}"} -o "$out" "$api" 2>/dev/null || return 0
+    else
+        [ -z "${GITHUB_TOKEN:-}" ] || auth=(--header="Authorization: Bearer ${GITHUB_TOKEN}")
+        wget -q --header="Accept: application/vnd.github.sha" ${auth[@]+"${auth[@]}"} -O "$out" "$api" 2>/dev/null || return 0
+    fi
+    head -c 12 "$out"
+}
+
+# ── PATH entry ─────────────────────────────────────────────────────────
+detect_shell_rc() {
+    case "$(basename "${SHELL:-}")" in
+        zsh) echo "${HOME}/.zshrc" ;;
+        bash)
+            if [ "$OS" = "Darwin" ] && [ -f "${HOME}/.bash_profile" ]; then echo "${HOME}/.bash_profile"
+            else echo "${HOME}/.bashrc"
+            fi ;;
+        fish) echo "${HOME}/.config/fish/config.fish" ;;
+        *) echo "" ;;
+    esac
+}
+
+inject_path() {
+    local bin_dir="${PREFIX}/bin" rc
+    case ":${PATH}:" in *":${bin_dir}:"*) log_debug "${bin_dir} is already on PATH"; return ;; esac
+    rc="$(detect_shell_rc)"
+    if [ -z "$rc" ]; then
+        log_warn "Unknown shell. Add ${bin_dir} to PATH manually: export PATH=\"${bin_dir}:\$PATH\""
+        return
+    fi
+    if [ -f "$rc" ] && grep -qF "$SENTINEL_BEGIN" "$rc"; then
+        log_info "PATH already configured in $(basename "$rc")"
+        return
+    fi
+    mkdir -p "$(dirname "$rc")"
+    local rc_name
+    rc_name="$(basename "$rc")"
+    {
+        echo ""
+        echo "$SENTINEL_BEGIN"
+        if [ "$rc_name" = "config.fish" ]; then echo "set -gx PATH \"${bin_dir}\" \$PATH"
+        else echo "export PATH=\"${bin_dir}:\$PATH\""
+        fi
+        echo "$SENTINEL_END"
+    } >> "$rc"
+    log_info "Added ${bin_dir} to PATH in $(basename "$rc"); open a new terminal or run: source ${rc}"
+}
+
+# ── Actions ────────────────────────────────────────────────────────────
+do_install() {
+    ensure_base_tools
+    local tag="" label
+    if [ "$MODE" = "release" ]; then
+        tag="${REF:-$(latest_release_tag)}"
+        log_info "Installing release ${tag} on ${DISTRO} (${ARCH})"
+        if release_asset_supported; then
+            install_release_asset "$tag"
+        else
+            log_warn "No prebuilt asset for ${OS}/${ARCH}${DISTRO:+ (${DISTRO})}; building ${tag} from source"
+            build_from_archive "https://github.com/${REPO_SLUG}/archive/refs/tags/${tag}.tar.gz" "$tag"
+        fi
+    else
+        label="branch ${REF}"
+        log_info "Installing the latest commit of ${REF} on ${DISTRO} (${ARCH}); no release needed"
+        local sha
+        sha="$(branch_commit "$REF")"
+        [ -z "$sha" ] || log_info "Commit ${sha}"
+        build_from_archive "https://github.com/${REPO_SLUG}/archive/refs/heads/${REF}.tar.gz" "$label"
+    fi
+    inject_path
+    if "${PREFIX}/bin/${PROGRAM}" --version; then
+        log_info "Ready. Data lives in ~/.nexus_api (override with NEXUS_API_HOME)"
+    else
+        die "the installed binary does not run"
+    fi
+}
+
+do_uninstall() {
+    local target="${PREFIX}/bin/${PROGRAM}" rc
+    if [ -e "$target" ]; then rm -f "$target"; log_info "Removed ${target}"; else log_info "${target} not found"; fi
+    rc="$(detect_shell_rc)"
+    if [ -n "$rc" ] && [ -f "$rc" ] && grep -qF "$SENTINEL_BEGIN" "$rc"; then
+        sed -i.bak "/${SENTINEL_BEGIN}/,/${SENTINEL_END}/d" "$rc"
+        rm -f "${rc}.bak"
+        log_info "Removed the PATH entry from $(basename "$rc")"
+    fi
+    log_info "Done. ~/.nexus_api was kept"
+}
+
+WORK=""
+main() {
+    parse_args "$@"
+    detect_distro
+    WORK="$(mktemp -d)"
+    trap 'rm -rf "${WORK}"' EXIT
+    log_debug "os=${OS} arch=${ARCH} distro=${DISTRO} pm=${PM} prefix=${PREFIX} mode=${MODE} ref=${REF:-latest}"
+    if [ "$ACTION" = "uninstall" ]; then do_uninstall; else do_install; fi
+}
+
+main "$@"

@@ -50,7 +50,7 @@ jobs:
         run: |
           name="nexus_api-${VERSION}-x86_64-unknown-linux-gnu"
           mkdir -p "dist/${name}"
-          cp target/x86_64-unknown-linux-gnu/release/nexus_api install/linux/install.sh VERSION "dist/${name}/"
+          cp target/x86_64-unknown-linux-gnu/release/nexus_api packaging/linux/install.sh VERSION "dist/${name}/"
           tar -C dist -czf "dist/${name}.tar.gz" "${name}"
           cp target/x86_64-unknown-linux-gnu/debian/*.deb dist/
       - uses: actions/upload-artifact@v4
@@ -78,7 +78,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          cargo wix --no-build --nocapture --include install/windows/nexus_api.wxs --target-bin-dir target/x86_64-pc-windows-msvc/release --install-version "$env:VERSION" --output "dist/nexus_api-$env:VERSION-x86_64.msi"
+          cargo wix --no-build --nocapture --include packaging/windows/nexus_api.wxs --target-bin-dir target/x86_64-pc-windows-msvc/release --install-version "$env:VERSION" --output "dist/nexus_api-$env:VERSION-x86_64.msi"
       - name: Package zip
         shell: pwsh
         run: |

@@ -1,0 +1,369 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    nexus_api installer for Windows. Nothing is cloned.
+.DESCRIPTION
+    Installs the latest GitHub Release by default. -Main or -Branch build the latest commit of a
+    branch with no release needed; -Release picks a tag.
+
+    irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
+
+    A piped script cannot take parameters. Use environment variables instead:
+        $env:NEXUS_API_BRANCH = 'feat/mybranch'; irm <raw install.ps1 url> | iex
+    or a script block:
+        & ([scriptblock]::Create((irm <raw install.ps1 url>))) -Main
+
+    Environment variables (used when the matching parameter is not given):
+        NEXUS_API_BRANCH, NEXUS_API_RELEASE, NEXUS_API_PREFIX, NEXUS_API_UNINSTALL=1,
+        NEXUS_API_REPO (owner/name), GITHUB_TOKEN (API rate limits)
+.PARAMETER Release
+    Install this release tag, for example v0.0.1.
+.PARAMETER Main
+    Build the latest commit of main.
+.PARAMETER Branch
+    Build the latest commit of this branch, for example feat/mybranch.
+.PARAMETER Prefix
+    Install under <Prefix>\bin. Default: %LOCALAPPDATA%\nexus_api.
+.PARAMETER Uninstall
+    Remove the binary and the PATH entry. Data in %USERPROFILE%\.nexus_api is kept.
+.EXAMPLE
+    .\install.ps1 -Branch feat/mybranch
+#>
+[CmdletBinding()]
+param(
+    [string]$Release,
+    [switch]$Main,
+    [string]$Branch,
+    [string]$Prefix,
+    [switch]$Uninstall
+)
+
+# Everything runs inside this block so that, under `irm | iex`, no function, variable or
+# $ErrorActionPreference leaks into the caller's session.
+$nexusApiInstall = {
+    param($Options)
+
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far slower with the progress bar
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
+
+    $RepoSlug = if ($env:NEXUS_API_REPO) { $env:NEXUS_API_REPO } else { 'mochapulse/nexus-API' }
+    $Program = 'nexus_api'
+    $LogName = 'nexus_api.install'
+    $MinRust = [version]'1.87'
+    $State = @{ Work = $null; Winget = $false; Dl = $null }
+
+    # ── Logger (drbe-stack format) ─────────────────────────────────────
+    # [YYYY-MM-DD HH:MM:SS.mmm] LEVEL name.func message
+    # Colors use Write-Host -ForegroundColor, the one mechanism that works in Windows PowerShell 5.1
+    # (conhost) and PowerShell 7 without enabling ANSI virtual terminal processing. NO_COLOR turns
+    # them off; FORCE_COLOR keeps them on; a redirected host prints plain text by itself.
+    $UseColor = -not $env:NO_COLOR
+    $LogZone = $null
+    foreach ($zoneId in 'America/Bogota', 'SA Pacific Standard Time') {
+        try { $LogZone = [TimeZoneInfo]::FindSystemTimeZoneById($zoneId); break } catch {}
+    }
+    if (-not $LogZone) { $LogZone = [TimeZoneInfo]::Utc }
+
+    function Write-Log([string]$Level, [string]$Color, [string]$Message) {
+        $stamp = [TimeZoneInfo]::ConvertTime([DateTimeOffset]::UtcNow, $LogZone).ToString('yyyy-MM-dd HH:mm:ss.fff')
+        $stack = Get-PSCallStack
+        $func = if ($stack.Count -gt 2 -and $stack[2].FunctionName -and $stack[2].FunctionName -ne '<ScriptBlock>') { $stack[2].FunctionName } else { 'main' }
+        if ($UseColor) {
+            Write-Host "[$stamp] " -NoNewline
+            Write-Host $Level -ForegroundColor $Color -NoNewline
+            Write-Host " $LogName.$func" -ForegroundColor DarkGray -NoNewline
+            Write-Host " $Message"
+        } else {
+            Write-Host "[$stamp] $Level $LogName.$func $Message"
+        }
+    }
+    function Write-DebugLog([string]$Message) { if ($VerbosePreference -eq 'Continue') { Write-Log 'DEBUG' 'DarkGray' $Message } }
+    function Write-InfoLog([string]$Message) { Write-Log 'INFO' 'Magenta' $Message }
+    function Write-WarnLog([string]$Message) { Write-Log 'WARNING' 'Yellow' $Message }
+    function Stop-Install([string]$Message) { Write-Log 'ERROR' 'Red' $Message; throw $Message }
+
+    # ── Options ────────────────────────────────────────────────────────
+    $mode = 'release'
+    $ref = ''
+    if ($Options.Main) { $mode = 'branch'; $ref = 'main' }
+    elseif ($Options.Branch) { $mode = 'branch'; $ref = $Options.Branch }
+    elseif ($env:NEXUS_API_BRANCH) { $mode = 'branch'; $ref = $env:NEXUS_API_BRANCH }
+    if ($mode -eq 'release') {
+        if ($Options.Release) { $ref = $Options.Release }
+        elseif ($env:NEXUS_API_RELEASE) { $ref = $env:NEXUS_API_RELEASE }
+    }
+    $prefix = if ($Options.Prefix) { $Options.Prefix } elseif ($env:NEXUS_API_PREFIX) { $env:NEXUS_API_PREFIX } else { Join-Path $env:LOCALAPPDATA 'nexus_api' }
+    $binDir = Join-Path $prefix 'bin'
+    $exePath = Join-Path $binDir "$Program.exe"
+    $doUninstall = $Options.Uninstall -or ($env:NEXUS_API_UNINSTALL -eq '1')
+
+    # ── Platform and tools ─────────────────────────────────────────────
+    function Test-Command([string]$Name) { [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
+
+    function Update-SessionPath {
+        $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+        $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $env:Path = (@($machine, $user, "$env:USERPROFILE\.cargo\bin") | Where-Object { $_ }) -join ';'
+    }
+
+    function Install-Winget {
+        if (Test-Command 'winget') { $State.Winget = $true; Write-DebugLog 'winget found'; return $true }
+        Write-WarnLog 'winget not found; trying to install App Installer'
+        try {
+            Add-AppxPackage -RegisterByFamilyName -MainPackage 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe'
+        } catch {
+            Write-WarnLog "Registering App Installer failed: $($_.Exception.Message)"
+            try {
+                $bundle = Join-Path $State.Work 'winget.msixbundle'
+                Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/getwinget' -OutFile $bundle
+                Add-AppxPackage -Path $bundle
+            } catch {
+                Write-WarnLog "Installing winget from aka.ms/getwinget failed: $($_.Exception.Message)"
+            }
+        }
+        Update-SessionPath
+        $env:Path += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+        $State.Winget = Test-Command 'winget'
+        if ($State.Winget) { Write-InfoLog 'winget installed' } else { Write-WarnLog 'winget is not available (Windows Server needs it installed by hand)' }
+        return $State.Winget
+    }
+
+    function Install-WithWinget([string]$Id, [string]$What, [string[]]$Extra = @()) {
+        if (-not (Install-Winget)) { return $false }
+        Write-InfoLog "Installing $What with winget ($Id)"
+        & winget install --id $Id -e --silent --accept-package-agreements --accept-source-agreements @Extra
+        $ok = ($LASTEXITCODE -eq 0)
+        Update-SessionPath
+        if (-not $ok) { Write-WarnLog "winget could not install $What (exit $LASTEXITCODE)" }
+        return $ok
+    }
+
+    # curl.exe ships with Windows 10 1803+. `curl` and `wget` alone are PowerShell aliases of
+    # Invoke-WebRequest in Windows PowerShell 5.1, so the real tools are looked up as .exe.
+    function Initialize-Downloader {
+        if (Test-Command 'curl.exe') { $State.Dl = 'curl'; Write-DebugLog 'curl.exe found'; return }
+        if (Test-Command 'wget.exe') { $State.Dl = 'wget'; Write-DebugLog 'wget.exe found'; return }
+        Write-WarnLog 'Neither curl.exe nor wget.exe found'
+        if (Install-WithWinget 'cURL.cURL' 'curl') { if (Test-Command 'curl.exe') { $State.Dl = 'curl'; return } }
+        if (Install-WithWinget 'JernejSimoncic.Wget' 'wget') { if (Test-Command 'wget.exe') { $State.Dl = 'wget'; return } }
+        Write-WarnLog 'Using Invoke-WebRequest for downloads'
+        $State.Dl = 'iwr'
+    }
+
+    function Get-Download([string]$Url, [string]$OutFile, [hashtable]$Headers = @{}) {
+        Write-DebugLog "GET $Url"
+        if ($env:GITHUB_TOKEN) { $Headers['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
+        switch ($State.Dl) {
+            'curl' {
+                $curlArgs = @('-fsSL', '--retry', '3', '-o', $OutFile)
+                foreach ($key in $Headers.Keys) { $curlArgs += @('-H', "${key}: $($Headers[$key])") }
+                & curl.exe @curlArgs $Url
+                if ($LASTEXITCODE -ne 0) { throw "curl failed ($LASTEXITCODE) for $Url" }
+            }
+            'wget' {
+                $wgetArgs = @('-q', '-O', $OutFile)
+                foreach ($key in $Headers.Keys) { $wgetArgs += "--header=${key}: $($Headers[$key])" }
+                & wget.exe @wgetArgs $Url
+                if ($LASTEXITCODE -ne 0) { throw "wget failed ($LASTEXITCODE) for $Url" }
+            }
+            default { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile -Headers $Headers }
+        }
+    }
+
+    function Test-ReleaseAssetSupported {
+        $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+        return ($arch -eq 'AMD64')
+    }
+
+    # ── Rust toolchain and MSVC (source builds only) ───────────────────
+    function Test-Msvc {
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+        if (-not (Test-Path $vswhere)) { return $false }
+        $found = & $vswhere -products '*' -latest -requires 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' -property installationPath
+        return [bool]$found
+    }
+
+    function Test-RustOk {
+        if (-not (Test-Command 'cargo') -or -not (Test-Command 'rustc')) { return $false }
+        $text = (& rustc --version) -join ''
+        if ($text -notmatch 'rustc (\d+\.\d+)') { return $false }
+        return ([version]$Matches[1] -ge $MinRust)
+    }
+
+    function Initialize-Rust {
+        Update-SessionPath
+        if (-not (Test-Msvc)) {
+            Write-WarnLog 'MSVC build tools not found (needed to link Rust programs)'
+            $override = '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+            if (-not (Install-WithWinget 'Microsoft.VisualStudio.2022.BuildTools' 'Visual Studio Build Tools' @('--override', $override)) -or -not (Test-Msvc)) {
+                Stop-Install 'Install the "Desktop development with C++" build tools from https://visualstudio.microsoft.com/downloads/ and run this script again (an administrator prompt may be needed)'
+            }
+        }
+        if (Test-RustOk) { Write-InfoLog "Rust found: $((& rustc --version) -join '')"; return }
+        if (Test-Command 'rustup') {
+            Write-InfoLog "Updating Rust (need $MinRust or newer)"
+            & rustup update stable
+        } else {
+            Write-InfoLog "Installing Rust with rustup (need $MinRust or newer)"
+            $target = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+            $init = Join-Path $State.Work 'rustup-init.exe'
+            Get-Download "https://win.rustup.rs/$target" $init
+            & $init -y --profile minimal --no-modify-path
+            if ($LASTEXITCODE -ne 0) { Stop-Install "rustup-init failed (exit $LASTEXITCODE)" }
+        }
+        Update-SessionPath
+        if (-not (Test-RustOk)) { Stop-Install "Rust $MinRust or newer is required to build from source" }
+    }
+
+    # ── Resolve, download, install ─────────────────────────────────────
+    # The /releases/latest redirect needs no API call, so it is not subject to the API rate limit.
+    function Get-LatestReleaseTag {
+        $tag = ''
+        try {
+            $request = [Net.WebRequest]::Create("https://github.com/$RepoSlug/releases/latest")
+            $request.AllowAutoRedirect = $false
+            $response = $request.GetResponse()
+            $location = $response.Headers['Location']
+            $response.Close()
+            if ($location -match '/releases/tag/([^/?#]+)$') { $tag = $Matches[1] }
+        } catch { Write-DebugLog "no redirect from /releases/latest: $($_.Exception.Message)" }
+        if (-not $tag) {
+            $body = Join-Path $State.Work 'latest.json'
+            try { Get-Download "https://api.github.com/repos/$RepoSlug/releases/latest" $body }
+            catch { Stop-Install "cannot read the latest release of $RepoSlug (is there a release? set GITHUB_TOKEN if rate limited)" }
+            $tag = (Get-Content -Raw $body | ConvertFrom-Json).tag_name
+        }
+        if (-not $tag) { Stop-Install "the latest release of $RepoSlug has no tag" }
+        return $tag
+    }
+
+    function Get-BranchCommit([string]$Name) {
+        try {
+            $out = Join-Path $State.Work 'commit.txt'
+            Get-Download "https://api.github.com/repos/$RepoSlug/commits/$Name" $out @{ Accept = 'application/vnd.github.sha' }
+            return (Get-Content -Raw $out).Trim().Substring(0, 12)
+        } catch { return '' }
+    }
+
+    function Install-Binary([string]$Source) {
+        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+        Copy-Item -Force $Source $exePath
+        Write-InfoLog "Installed $exePath"
+    }
+
+    function Install-ReleaseAsset([string]$Tag) {
+        $version = $Tag.TrimStart('v')
+        $name = "$Program-$version-x86_64-pc-windows-msvc.zip"
+        $base = "https://github.com/$RepoSlug/releases/download/$Tag"
+        $zip = Join-Path $State.Work $name
+        Write-InfoLog "Downloading $name"
+        try { Get-Download "$base/$name" $zip } catch { Stop-Install "release $Tag has no asset $name" }
+        $sums = Join-Path $State.Work 'SHA256SUMS'
+        try {
+            Get-Download "$base/SHA256SUMS" $sums
+            $line = Get-Content $sums | Where-Object { $_ -match " \*?$([regex]::Escape($name))$" } | Select-Object -First 1
+            if (-not $line) { Stop-Install "SHA256SUMS has no entry for $name" }
+            $want = ($line -split '\s+')[0].ToLowerInvariant()
+            $got = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+            if ($want -ne $got) { Stop-Install "checksum mismatch for $name" }
+            Write-InfoLog 'Checksum verified'
+        } catch {
+            if ($_.Exception.Message -match 'SHA256SUMS has no entry|checksum mismatch') { throw }
+            Write-WarnLog "SHA256SUMS not found for $Tag; skipping verification"
+        }
+        $extract = Join-Path $State.Work 'release'
+        Expand-Archive -Path $zip -DestinationPath $extract -Force
+        Install-Binary (Join-Path $extract "$Program.exe")
+    }
+
+    function Install-FromSource([string]$Url, [string]$Label) {
+        $zip = Join-Path $State.Work 'source.zip'
+        Write-InfoLog "Downloading the source of $Label"
+        try { Get-Download $Url $zip } catch { Stop-Install "cannot download the source of $Label (does it exist?)" }
+        Initialize-Rust
+        $src = Join-Path $State.Work 'src'
+        Expand-Archive -Path $zip -DestinationPath $src -Force
+        $root = Get-ChildItem -Directory $src | Select-Object -First 1
+        if (-not $root -or -not (Test-Path (Join-Path $root.FullName 'Cargo.toml'))) {
+            Stop-Install "$Label has no Cargo.toml: it is not the Rust version of the project"
+        }
+        Write-InfoLog "Building $Program (cargo build --release); this takes a few minutes"
+        Push-Location $root.FullName
+        try {
+            & cargo build --release --locked
+            if ($LASTEXITCODE -ne 0) { Stop-Install "cargo build failed (exit $LASTEXITCODE)" }
+        } finally { Pop-Location }
+        Install-Binary (Join-Path $root.FullName "target\release\$Program.exe")
+    }
+
+    # ── PATH entry ─────────────────────────────────────────────────────
+    function Add-UserPath {
+        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $entries = @($userPath -split ';' | Where-Object { $_ })
+        if ($entries -contains $binDir) { Write-DebugLog "$binDir is already on the user PATH" }
+        else {
+            [Environment]::SetEnvironmentVariable('Path', ((@($binDir) + $entries) -join ';'), 'User')
+            Write-InfoLog "Added $binDir to the user PATH; open a new terminal to use it"
+        }
+        if (($env:Path -split ';') -notcontains $binDir) { $env:Path = "$binDir;$env:Path" }
+    }
+
+    function Remove-UserPath {
+        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $entries = @($userPath -split ';' | Where-Object { $_ })
+        if ($entries -contains $binDir) {
+            [Environment]::SetEnvironmentVariable('Path', (($entries | Where-Object { $_ -ne $binDir }) -join ';'), 'User')
+            Write-InfoLog "Removed $binDir from the user PATH"
+        }
+    }
+
+    # ── Actions ────────────────────────────────────────────────────────
+    function Invoke-Install {
+        Initialize-Downloader
+        if ($mode -eq 'release') {
+            $tag = if ($ref) { $ref } else { Get-LatestReleaseTag }
+            Write-InfoLog "Installing release $tag on Windows ($env:PROCESSOR_ARCHITECTURE)"
+            if (Test-ReleaseAssetSupported) { Install-ReleaseAsset $tag }
+            else {
+                Write-WarnLog "No prebuilt asset for $env:PROCESSOR_ARCHITECTURE; building $tag from source"
+                Install-FromSource "https://github.com/$RepoSlug/archive/refs/tags/$tag.zip" $tag
+            }
+        } else {
+            Write-InfoLog "Installing the latest commit of $ref on Windows ($env:PROCESSOR_ARCHITECTURE); no release needed"
+            $sha = Get-BranchCommit $ref
+            if ($sha) { Write-InfoLog "Commit $sha" }
+            Install-FromSource "https://github.com/$RepoSlug/archive/refs/heads/$ref.zip" "branch $ref"
+        }
+        Add-UserPath
+        $installed = (& $exePath --version) -join ''
+        if ($LASTEXITCODE -ne 0) { Stop-Install 'the installed binary does not run' }
+        Write-InfoLog "Verified: $installed"
+        Write-InfoLog 'Ready. Data lives in %USERPROFILE%\.nexus_api (override with NEXUS_API_HOME)'
+    }
+
+    function Invoke-Uninstall {
+        if (Test-Path $exePath) { Remove-Item -Force $exePath; Write-InfoLog "Removed $exePath" }
+        else { Write-InfoLog "$exePath not found" }
+        Remove-UserPath
+        Write-InfoLog 'Done. %USERPROFILE%\.nexus_api was kept'
+    }
+
+    # ── Main ───────────────────────────────────────────────────────────
+    $State.Work = Join-Path ([IO.Path]::GetTempPath()) ("nexus_api_install_" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $State.Work | Out-Null
+    try {
+        Write-DebugLog "mode=$mode ref=$(if ($ref) { $ref } else { 'latest' }) prefix=$prefix"
+        if ($doUninstall) { Invoke-Uninstall } else { Invoke-Install }
+    } finally {
+        Remove-Item -Recurse -Force $State.Work -ErrorAction SilentlyContinue
+    }
+}
+
+# `exit` would close the caller's window under `irm | iex`, so only a real script file exits.
+try {
+    & $nexusApiInstall @{ Release = $Release; Main = [bool]$Main; Branch = $Branch; Prefix = $Prefix; Uninstall = [bool]$Uninstall }
+} catch {
+    if ($PSCommandPath) { exit 1 }
+    Write-Error $_.Exception.Message
+}

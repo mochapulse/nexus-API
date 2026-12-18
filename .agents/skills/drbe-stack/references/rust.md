@@ -18,7 +18,8 @@ src/
 ├── <layer>/           # one module (folder with mod.rs) per functional layer
 └── shared/            # shared helpers of this subsystem (the stack's `lib/`)
 tests/                 # integration tests that go through the binary or the public interface
-install/               # installer sources: linux/install.sh, windows/<package>.wxs
+packaging/             # release packaging sources CI builds from: linux/install.sh, windows/<package>.wxs
+install/               # install.sh and install.ps1, run from GitHub with curl | bash or irm | iex
 ```
 
 - `shared/` replaces `lib/` because `lib` clashes with Rust's `lib.rs` convention.
@@ -60,13 +61,16 @@ The release workflow runs on a `v<VERSION>` tag (see [drbe-git-flow](../../drbe-
 - Targets: `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`; add others only when asked.
 - Linux: a `.deb` with [cargo-deb](https://github.com/kornelski/cargo-deb)
   (`cargo deb --deb-version "$(cat VERSION)"`, output `target/debian/`; metadata in
-  `[package.metadata.deb]`), plus a `.tar.gz` with the binary and `install/linux/install.sh`.
+  `[package.metadata.deb]`), plus a `.tar.gz` with the binary and `packaging/linux/install.sh`.
 - Windows: an `.msi` with [cargo-wix](https://github.com/volks73/cargo-wix)
   (`cargo wix init` writes the `.wxs` once; build with `--install-version "$(cat VERSION)"`,
   output `target\wix\`), plus a `.zip` with the binary. cargo-wix needs the WiX Toolset; the
   `windows-latest` runner image only carries v3.14.1, so install the one the project targets in
   a workflow step.
 - Publish `SHA256SUMS` and create the GitHub Release from the tag with generated notes.
+- `install/install.sh` and `install/install.ps1` need no clone: they install the latest release by
+  default, `--release <tag>` a given one, and `--main` or `--<branch>` build that branch's last
+  commit, so installers can be tested without a release. `packaging/` is never run from GitHub.
 - A daemon on Linux follows [deploy](deploy.md): systemd unit in `daemon/`, never Docker when
   hardware is involved.
 
