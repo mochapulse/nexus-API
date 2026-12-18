@@ -31,7 +31,7 @@ fn version_flag_prints_the_version_file_and_creates_nothing() {
         String::from_utf8(out.stdout).unwrap(),
         format!("nexus-api {}\n", version_file())
     );
-    assert!(out.stderr.is_empty());
+    assert_eq!(out.stderr, Vec::<u8>::new());
     assert!(!home.exists(), "--version must not create the home");
 }
 
@@ -41,7 +41,7 @@ fn start_logs_the_started_line_and_creates_the_home_dirs() {
     let home = tmp.path().join("home");
     let out = run(&[], &home, &[]);
     assert!(out.status.success());
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout, Vec::<u8>::new());
     let stderr = String::from_utf8(out.stderr).unwrap();
     let line = stderr.lines().next().unwrap();
     assert!(line.starts_with('['), "{line}");
