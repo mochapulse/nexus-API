@@ -23,6 +23,36 @@ Program data lives in `~/.nexus_api` (`db/`, `cache/`, `logs/`), created at star
 is production-ready. Logs go to stderr as `[YYYY-MM-DD HH:MM:SS.mmm] LEVEL target message`;
 `NO_COLOR` turns colors off and `FORCE_COLOR` forces them on.
 
+## Install
+
+No clone needed. The installers fetch from GitHub, detect the distro (Linux) or winget (Windows),
+install any missing tool (curl or wget, tar, a C toolchain and Rust for source builds), and keep
+`~/.nexus_api` untouched on uninstall.
+
+```bash
+# Linux: latest release
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.sh | bash
+# a specific release, or the latest commit of a branch (no release needed)
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.sh | bash -s -- --release v0.0.1
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.sh | bash -s -- --main
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.sh | bash -s -- --feat/mybranch
+```
+
+```powershell
+# Windows: latest release
+irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.ps1 | iex
+# a branch, with a piped script (parameters become environment variables)
+$env:NEXUS_API_BRANCH = 'feat/mybranch'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.ps1 | iex
+# or with a script block and real parameters: -Release, -Main, -Branch, -Prefix, -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.ps1))) -Main
+```
+
+Linux options: `--release <tag>`, `--main`, `--<type>/<name>` or `--branch <name>`,
+`--prefix <dir>` (default `~/.local`), `--uninstall`, `--verbose`, `--help`. Releases ship a
+prebuilt binary for x86_64 glibc Linux and x86_64 Windows, checked against `SHA256SUMS`; any other
+platform (aarch64, Alpine) and every branch install builds from source with cargo. Re-running
+upgrades in place.
+
 ## Version
 
 The `VERSION` file is the only source of the version. `build.rs` exports it to the code and
