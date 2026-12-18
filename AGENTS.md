@@ -32,3 +32,10 @@ This repository is a from-scratch, improved rewrite of the legacy project at
 `~/GIT/Mocha/nexus-API/`. Treat that directory as the read-only legacy reference: consult it to
 understand existing behavior, endpoints, and data, but do not modify it and do not copy its code
 as-is.
+
+## Dependencies
+
+Add as many dependencies as the work needs. When a maintained crate (or package) is the usual choice
+for a job, use it instead of writing the code by hand: for example `clap` for arguments, an HTTP client
+for requests, `serde` for data. There is no dependency budget. Keep the stack rules: dev tools only in
+`[dev-dependencies]`, `Cargo.lock` committed, and CI (`clippy -D warnings`, tests) green.
