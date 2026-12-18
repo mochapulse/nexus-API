@@ -37,18 +37,18 @@ jobs:
       BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck cmd/install.sh
+      - run: shellcheck install/install.sh
       - name: Latest release
         run: |
-          ./cmd/install.sh --prefix "$RUNNER_TEMP/release"
+          ./install/install.sh --prefix "$RUNNER_TEMP/release"
           "$RUNNER_TEMP/release/bin/nexus_api" --version
       - name: Latest commit of this branch (source build)
         run: |
-          ./cmd/install.sh --branch "$BRANCH" --prefix "$RUNNER_TEMP/branch"
+          ./install/install.sh --branch "$BRANCH" --prefix "$RUNNER_TEMP/branch"
           "$RUNNER_TEMP/branch/bin/nexus_api" --version
       - name: Uninstall
         run: |
-          ./cmd/install.sh --uninstall --prefix "$RUNNER_TEMP/release"
+          ./install/install.sh --uninstall --prefix "$RUNNER_TEMP/release"
           test ! -e "$RUNNER_TEMP/release/bin/nexus_api"
 
   installer-windows:
@@ -61,21 +61,21 @@ jobs:
       - name: Latest release (Windows PowerShell 5.1)
         shell: powershell
         run: |
-          ./cmd/install.ps1 -Prefix "$env:RUNNER_TEMP\release"
+          ./install/install.ps1 -Prefix "$env:RUNNER_TEMP\release"
           & "$env:RUNNER_TEMP\release\bin\nexus_api.exe" --version
       - name: Latest commit of this branch (PowerShell 7, source build)
         shell: pwsh
         run: |
-          ./cmd/install.ps1 -Branch $env:BRANCH -Prefix "$env:RUNNER_TEMP\branch"
+          ./install/install.ps1 -Branch $env:BRANCH -Prefix "$env:RUNNER_TEMP\branch"
           & "$env:RUNNER_TEMP\branch\bin\nexus_api.exe" --version
       - name: Piped form (iex) with environment variables
         shell: pwsh
         run: |
           $env:NEXUS_API_PREFIX = "$env:RUNNER_TEMP\piped"
-          Get-Content -Raw cmd/install.ps1 | Invoke-Expression
+          Get-Content -Raw install/install.ps1 | Invoke-Expression
           & "$env:RUNNER_TEMP\piped\bin\nexus_api.exe" --version
       - name: Uninstall
         shell: pwsh
         run: |
-          ./cmd/install.ps1 -Uninstall -Prefix "$env:RUNNER_TEMP\release"
+          ./install/install.ps1 -Uninstall -Prefix "$env:RUNNER_TEMP\release"
           if (Test-Path "$env:RUNNER_TEMP\release\bin\nexus_api.exe") { throw 'still installed' }

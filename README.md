@@ -31,20 +31,20 @@ install any missing tool (curl or wget, tar, a C toolchain and Rust for source b
 
 ```bash
 # Linux: latest release
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash
 # a specific release, or the latest commit of a branch (no release needed)
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.sh | bash -s -- --release v0.0.1
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.sh | bash -s -- --main
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.sh | bash -s -- --feat/mybranch
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --release v0.0.1
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --main
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --feat/mybranch
 ```
 
 ```powershell
 # Windows: latest release
-irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.ps1 | iex
+irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
 # a branch, with a piped script (parameters become environment variables)
-$env:NEXUS_API_BRANCH = 'feat/mybranch'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.ps1 | iex
+$env:NEXUS_API_BRANCH = 'feat/mybranch'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
 # or with a script block and real parameters: -Release, -Main, -Branch, -Prefix, -Uninstall
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.ps1))) -Main
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -Main
 ```
 
 Linux options: `--release <tag>`, `--main`, `--<type>/<name>` or `--branch <name>`,

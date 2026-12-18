@@ -6,7 +6,7 @@
     Installs the latest GitHub Release by default. -Main or -Branch build the latest commit of a
     branch with no release needed; -Release picks a tag.
 
-    irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.ps1 | iex
+    irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
 
     A piped script cannot take parameters. Use environment variables instead:
         $env:NEXUS_API_BRANCH = 'feat/mybranch'; irm <raw install.ps1 url> | iex
