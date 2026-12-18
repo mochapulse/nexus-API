@@ -1,8 +1,11 @@
 name: Release
 
+# Tags publish a release. A push to the init branch runs the same build and packaging as a dry run:
+# nothing is published and the tag checks are skipped. Remove the branch when the init work is merged.
 on:
   push:
     tags: ["v*"]
+    branches: [feat/project-init]
 
 permissions:
   contents: write
@@ -23,6 +26,11 @@ jobs:
       - id: check
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            echo "Dry run on ${GITHUB_REF_NAME}: tag checks skipped"
+            echo "version=${version}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
             echo "::error::tag ${GITHUB_REF_NAME} does not match VERSION v${version}"
             exit 1
@@ -89,6 +97,7 @@ jobs:
           path: dist/*.*
 
   publish:
+    if: github.ref_type == 'tag'
     needs: [verify, linux, windows]
     runs-on: ubuntu-latest
     steps:

@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, refactor/rewrite-from-scratch]
+    branches: [main, refactor/rewrite-from-scratch, feat/project-init]
 
 permissions:
   contents: read
