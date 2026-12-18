@@ -26,5 +26,6 @@ recommendation; if the user chooses otherwise, follow them.
   `sudo systemctl enable --now <package>`; read logs with `journalctl -u <package>`.
 - Run as a dedicated user, add it to the groups that own the devices (`dialout`, `plugdev`, ...), and
   prefer udev rules over running as root.
-- Install scripts go in `install/` and deploy scripts in `cmd/`. A database, when needed, is the
+- Packaging sources go in `packaging/` (what CI turns into release artifacts) and the scripts users
+  run from GitHub with `curl | bash` or `irm | iex` in `install/`. A database, when needed, is the
   system's PostgreSQL package, not a container.

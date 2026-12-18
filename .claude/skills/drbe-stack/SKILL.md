@@ -52,8 +52,9 @@ conventions win; never migrate layout, tools, or language unless asked.
 - **Tools.** Python with uv, pytest, ruff, and strict mypy. Rust with cargo, rustfmt, and clippy.
   TypeScript with pnpm, vitest, eslint, and
   prettier. C/C++ with CMake, presets, and clangd. No `requirements.txt`, no npm or yarn lockfile.
-  Install scripts go in `install/`, deploy scripts in `cmd/`, systemd units in `daemon/`, and
-  Dockerfiles in `container/`.
+  Release packaging sources (what CI builds the release artifacts from) go in `packaging/`, the
+  self-contained install scripts that users run from GitHub with `curl | bash` or `irm | iex` in
+  `install/`, systemd units in `daemon/`, and Dockerfiles in `container/`.
 - **Libraries.** When a maintained library is the usual choice for a job, install it with the
   project's package manager (uv, pnpm) instead of writing the code by hand on the standard library.
   Ask when the choice matters.
