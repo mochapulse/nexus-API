@@ -6,6 +6,8 @@ name = "nexus-api"
 edition = "2024"
 rust-version = "1.87"          # env::home_dir is undeprecated from 1.87
 publish = false
+description = "Nexus API"
+authors = ["mochapulse"]
 build = "build.rs"
 
 [[bin]]
@@ -36,3 +38,7 @@ module_name_repetitions = "allow"
 lto = true
 codegen-units = 1
 strip = true
+
+[package.metadata.deb]
+section = "utils"
+priority = "optional"
