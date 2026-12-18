@@ -9,3 +9,7 @@
 .atl/
 lancedb/
 # END drbe-template
+
+# Rust build output and local secrets
+target/
+.env
