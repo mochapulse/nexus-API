@@ -60,7 +60,7 @@ jobs:
           sudo "$RUNNER_TEMP/nexus_api-0.0.1-x86_64-unknown-linux-gnu/install.sh"
           test "$(/usr/bin/nexus_api --version)" = "nexus-api 0.0.1"
           test "$(/usr/local/bin/nexus_api --version)" = "nexus-api 0.0.1"
-          ./install/install.sh --update --prefix "$RUNNER_TEMP/upd" | tee "$RUNNER_TEMP/update.log"
+          ./install/install.sh --update --prefix "$RUNNER_TEMP/upd" 2>&1 | tee "$RUNNER_TEMP/update.log"
           grep -q "Updating 0.0.1 ->" "$RUNNER_TEMP/update.log"
           ! dpkg -s nexus-api >/dev/null 2>&1
           test ! -e /usr/local/bin/nexus_api
@@ -68,7 +68,7 @@ jobs:
           test "$("$RUNNER_TEMP/upd/bin/nexus_api" --version)" != "nexus-api 0.0.1"
       - name: Update when already current
         run: |
-          ./install/install.sh --update --prefix "$RUNNER_TEMP/upd" | tee "$RUNNER_TEMP/update2.log"
+          ./install/install.sh --update --prefix "$RUNNER_TEMP/upd" 2>&1 | tee "$RUNNER_TEMP/update2.log"
           grep -q "Already up to date" "$RUNNER_TEMP/update2.log"
 
   installer-windows:
