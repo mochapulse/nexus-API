@@ -276,11 +276,21 @@ ensure_rust() {
 }
 
 # ── Resolve and download ───────────────────────────────────────────────
+# The /releases/latest redirect needs no API call, so it is not subject to the API rate limit.
 latest_release_tag() {
-    local body="${WORK}/latest.json" tag
-    fetch "https://api.github.com/repos/${REPO_SLUG}/releases/latest" "$body" \
-        || die "cannot read the latest release of ${REPO_SLUG} (is there a release? set GITHUB_TOKEN if rate limited)"
-    tag="$(sed -n -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$body" | head -n 1)"
+    local url="https://github.com/${REPO_SLUG}/releases/latest" final="" tag="" body="${WORK}/latest.json"
+    if command -v curl >/dev/null 2>&1; then
+        final="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$url" 2>/dev/null || true)"
+    else
+        final="$(wget -q -S --spider --max-redirect=0 "$url" 2>&1 | sed -n -E 's/^ *[Ll]ocation: *//Ip' | tr -d '\r' | head -n 1 || true)"
+    fi
+    case "$final" in */releases/tag/*) tag="${final##*/releases/tag/}" ;; esac
+    if [ -z "$tag" ]; then
+        log_debug "no redirect from ${url}; asking the API"
+        fetch "https://api.github.com/repos/${REPO_SLUG}/releases/latest" "$body" \
+            || die "cannot read the latest release of ${REPO_SLUG} (is there a release? set GITHUB_TOKEN if rate limited)"
+        tag="$(sed -n -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$body" | head -n 1)"
+    fi
     [ -n "$tag" ] || die "the latest release of ${REPO_SLUG} has no tag"
     printf '%s' "$tag"
 }

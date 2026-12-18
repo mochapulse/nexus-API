@@ -217,11 +217,23 @@ $nexusApiInstall = {
     }
 
     # ── Resolve, download, install ─────────────────────────────────────
+    # The /releases/latest redirect needs no API call, so it is not subject to the API rate limit.
     function Get-LatestReleaseTag {
-        $body = Join-Path $State.Work 'latest.json'
-        try { Get-Download "https://api.github.com/repos/$RepoSlug/releases/latest" $body }
-        catch { Stop-Install "cannot read the latest release of $RepoSlug (is there a release? set GITHUB_TOKEN if rate limited)" }
-        $tag = (Get-Content -Raw $body | ConvertFrom-Json).tag_name
+        $tag = ''
+        try {
+            $request = [Net.WebRequest]::Create("https://github.com/$RepoSlug/releases/latest")
+            $request.AllowAutoRedirect = $false
+            $response = $request.GetResponse()
+            $location = $response.Headers['Location']
+            $response.Close()
+            if ($location -match '/releases/tag/([^/?#]+)$') { $tag = $Matches[1] }
+        } catch { Write-DebugLog "no redirect from /releases/latest: $($_.Exception.Message)" }
+        if (-not $tag) {
+            $body = Join-Path $State.Work 'latest.json'
+            try { Get-Download "https://api.github.com/repos/$RepoSlug/releases/latest" $body }
+            catch { Stop-Install "cannot read the latest release of $RepoSlug (is there a release? set GITHUB_TOKEN if rate limited)" }
+            $tag = (Get-Content -Raw $body | ConvertFrom-Json).tag_name
+        }
         if (-not $tag) { Stop-Install "the latest release of $RepoSlug has no tag" }
         return $tag
     }
