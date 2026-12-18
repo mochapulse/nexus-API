@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # nexus_api installer for Linux (and macOS source builds). Nothing is cloned.
 #
-#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.sh | bash -s -- --main
-#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/deploy/install.sh | bash -s -- --feat/mybranch
+#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.sh | bash -s -- --main
+#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/cmd/install.sh | bash -s -- --feat/mybranch
 #
 # Run it with --help for every option.
 
