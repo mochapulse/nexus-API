@@ -50,6 +50,26 @@ jobs:
         run: |
           ./install/install.sh --uninstall --prefix "$RUNNER_TEMP/release"
           test ! -e "$RUNNER_TEMP/release/bin/nexus_api"
+      - name: Earlier installs (.deb and tarball of v0.0.1) are removed on update
+        run: |
+          base=https://github.com/mochapulse/nexus-API/releases/download/v0.0.1
+          curl -fsSL -o "$RUNNER_TEMP/old.deb" "$base/nexus-api_0.0.1_amd64.deb"
+          curl -fsSL -o "$RUNNER_TEMP/old.tar.gz" "$base/nexus_api-0.0.1-x86_64-unknown-linux-gnu.tar.gz"
+          sudo dpkg -i "$RUNNER_TEMP/old.deb"
+          tar -xzf "$RUNNER_TEMP/old.tar.gz" -C "$RUNNER_TEMP"
+          sudo "$RUNNER_TEMP/nexus_api-0.0.1-x86_64-unknown-linux-gnu/install.sh"
+          test "$(/usr/bin/nexus_api --version)" = "nexus-api 0.0.1"
+          test "$(/usr/local/bin/nexus_api --version)" = "nexus-api 0.0.1"
+          ./install/install.sh --update --prefix "$RUNNER_TEMP/upd" 2>&1 | tee "$RUNNER_TEMP/update.log"
+          grep -q "Updating 0.0.1 ->" "$RUNNER_TEMP/update.log"
+          ! dpkg -s nexus-api >/dev/null 2>&1
+          test ! -e /usr/local/bin/nexus_api
+          test ! -e /usr/bin/nexus_api
+          test "$("$RUNNER_TEMP/upd/bin/nexus_api" --version)" != "nexus-api 0.0.1"
+      - name: Update when already current
+        run: |
+          ./install/install.sh --update --prefix "$RUNNER_TEMP/upd" 2>&1 | tee "$RUNNER_TEMP/update2.log"
+          grep -q "Already up to date" "$RUNNER_TEMP/update2.log"
 
   installer-windows:
     name: installer (windows)
@@ -79,3 +99,31 @@ jobs:
         run: |
           ./install/install.ps1 -Uninstall -Prefix "$env:RUNNER_TEMP\release"
           if (Test-Path "$env:RUNNER_TEMP\release\bin\nexus_api.exe") { throw 'still installed' }
+      - name: Earlier .msi (v0.0.1) is removed on update
+        shell: pwsh
+        run: |
+          $msi = "$env:RUNNER_TEMP\old.msi"
+          Invoke-WebRequest -UseBasicParsing -OutFile $msi "https://github.com/mochapulse/nexus-API/releases/download/v0.0.1/nexus_api-0.0.1-x86_64.msi"
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msi install exited with $($p.ExitCode)" }
+          $old = "$env:ProgramFiles\nexus-api\bin\nexus_api.exe"
+          if ((& $old --version) -ne 'nexus-api 0.0.1') { throw 'the old .msi is not installed' }
+          $log = ./install/install.ps1 -Update -Prefix "$env:RUNNER_TEMP\upd" *>&1 | Out-String
+          Write-Host $log
+          if ($log -notmatch 'Updating 0\.0\.1 ->') { throw 'no update was reported' }
+          if (Test-Path $old) { throw 'the .msi install is still there' }
+          if ((& "$env:RUNNER_TEMP\upd\bin\nexus_api.exe" --version) -eq 'nexus-api 0.0.1') { throw 'not updated' }
+      - name: Update when already current
+        shell: pwsh
+        run: |
+          $log = ./install/install.ps1 -Update -Prefix "$env:RUNNER_TEMP\upd" *>&1 | Out-String
+          Write-Host $log
+          if ($log -notmatch 'Already up to date') { throw 'expected up to date' }
+      - name: Update with PowerShell 5.1 and the piped form
+        shell: powershell
+        run: |
+          $env:NEXUS_API_PREFIX = "$env:RUNNER_TEMP\upd51"; $env:NEXUS_API_RELEASE = 'v0.0.1'
+          Get-Content -Raw install/install.ps1 | Invoke-Expression
+          Remove-Item Env:NEXUS_API_RELEASE; $env:NEXUS_API_UPDATE = '1'
+          Get-Content -Raw install/install.ps1 | Invoke-Expression
+          if ((& "$env:RUNNER_TEMP\upd51\bin\nexus_api.exe" --version) -eq 'nexus-api 0.0.1') { throw 'not updated' }

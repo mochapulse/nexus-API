@@ -14,6 +14,7 @@ set -euo pipefail
 
 REPO_SLUG="${NEXUS_API_REPO:-mochapulse/nexus-API}"
 PROGRAM="nexus_api"
+BIN_NAME="nexus-api"   # what --version prints and the .deb package name
 LOG_NAME="nexus_api.install"
 MIN_RUST="1.87"
 SENTINEL_BEGIN="# >>> nexus_api >>>"
@@ -77,9 +78,13 @@ Source (default: the latest GitHub Release):
 
 Other options:
   --prefix <dir>       install under <dir>/bin (default: ~/.local)
-  --uninstall          remove the binary and the PATH entry (data in ~/.nexus_api is kept)
+  --update             install the latest release only when it is newer than what is installed
+  --uninstall          remove every install found and the PATH entry (data in ~/.nexus_api is kept)
   --verbose            show debug messages
   -h, --help           show this help
+
+Earlier installs (this prefix, /usr/local, the .deb, ~/.cargo, anything on PATH) are found and removed
+right before the new binary is placed.
 
 Piped: curl -fsSL <raw install.sh url> | bash -s -- --main
 Environment: NEXUS_API_REPO=owner/name (default mochapulse/nexus-API), GITHUB_TOKEN (API limits)
@@ -102,6 +107,7 @@ parse_args() {
                 [ $# -ge 2 ] || die "--prefix needs a directory"
                 PREFIX="$2"; shift ;;
             --prefix=*) PREFIX="${1#--prefix=}" ;;
+            --update) ACTION="update" ;;
             --uninstall) ACTION="uninstall" ;;
             --verbose|-v) VERBOSE=1 ;;
             -h|--help) usage; exit 0 ;;
@@ -301,8 +307,78 @@ sha256_of() {
     fi
 }
 
+# ── Earlier installs ───────────────────────────────────────────────────
+# run_root <cmd>...   run as root: directly, through sudo, or fail
+run_root() {
+    if [ "$(id -u)" -eq 0 ]; then "$@"
+    elif command -v sudo >/dev/null 2>&1; then sudo "$@"
+    else return 1
+    fi
+}
+
+resolve_path() { readlink -f "$1" 2>/dev/null || printf '%s' "$1"; }
+
+# find_installs   prints "<kind>|<real path>|<version>" for every distinct nexus-api binary found.
+# kind: deb (owned by the nexus-api package), cargo (~/.cargo/bin) or file. The target comes first.
+find_installs() {
+    local cands=() p real kind ver seen=$'\n' out owner
+    cands+=("${PREFIX}/bin/${PROGRAM}" "${HOME}/.local/bin/${PROGRAM}" "/usr/local/bin/${PROGRAM}"
+            "/usr/bin/${PROGRAM}" "${HOME}/.cargo/bin/${PROGRAM}")
+    while IFS= read -r p; do [ -z "$p" ] || cands+=("$p"); done < <(type -ap "$PROGRAM" 2>/dev/null || true)
+    for p in "${cands[@]}"; do
+        [ -f "$p" ] || continue
+        real="$(resolve_path "$p")"
+        case "$seen" in *$'\n'"${real}"$'\n'*) continue ;; esac
+        seen="${seen}${real}"$'\n'
+        out="$("$real" --version 2>/dev/null </dev/null | head -n 1 || true)"
+        if [ "${out%% *}" != "$BIN_NAME" ]; then
+            log_debug "ignoring ${real}: not a ${BIN_NAME} binary"
+            continue
+        fi
+        ver="${out##* }"
+        kind="file"
+        case "$real" in "${HOME}/.cargo/bin/"*) kind="cargo" ;; esac
+        if command -v dpkg >/dev/null 2>&1; then
+            owner="$(dpkg -S "$real" 2>/dev/null || true)"
+            case "$owner" in "${BIN_NAME}:"*) kind="deb" ;; esac
+        fi
+        printf '%s|%s|%s\n' "$kind" "$real" "$ver"
+    done
+}
+
+# remove_previous [replace]   remove every earlier install except the file at the target, which is overwritten
+remove_previous() {
+    local kind path ver target
+    target="$(resolve_path "${PREFIX}/bin/${PROGRAM}")"
+    while IFS='|' read -r -u 3 kind path ver; do
+        [ -n "$kind" ] || continue
+        if [ "$kind" = "file" ] && [ "$path" = "$target" ]; then
+            if [ "${1:-}" = "replace" ]; then log_info "Replacing ${BIN_NAME} ${ver} at ${path}"; fi
+            continue
+        fi
+        log_info "Removing earlier ${BIN_NAME} ${ver} (${kind}) at ${path}"
+        case "$kind" in
+            deb) run_root dpkg -r "$BIN_NAME" >/dev/null 2>&1 </dev/null || log_warn "could not remove the ${BIN_NAME} package; run: sudo dpkg -r ${BIN_NAME}" ;;
+            cargo) { command -v cargo >/dev/null 2>&1 && cargo uninstall "$BIN_NAME" >/dev/null 2>&1; } || rm -f "$path" || true ;;
+            *) rm -f "$path" 2>/dev/null || run_root rm -f "$path" 2>/dev/null </dev/null || true ;;
+        esac
+        if [ -e "$path" ]; then log_warn "${path} is still there; remove it by hand, it may shadow the new binary"; fi
+    done 3< <(find_installs)
+    hash -r 2>/dev/null || true
+}
+
+# installed_version   version of the first install found (the target's, when it exists), or nothing
+installed_version() {
+    local all first kind path ver
+    all="$(find_installs)"
+    first="${all%%$'\n'*}"
+    IFS='|' read -r kind path ver <<<"$first"
+    printf '%s' "$ver"
+}
+
 install_binary() {
     local bin="$1" dest="${PREFIX}/bin"
+    remove_previous replace
     mkdir -p "$dest"
     install -m 0755 "$bin" "${dest}/${PROGRAM}"
     log_info "Installed ${dest}/${PROGRAM}"
@@ -398,6 +474,27 @@ inject_path() {
 do_install() {
     ensure_base_tools
     local tag="" label
+    if [ "$ACTION" = "update" ]; then
+        [ "$MODE" = "release" ] || die "--update works with releases; to rebuild a branch run again with --main or --branch <name>"
+        tag="${REF:-$(latest_release_tag)}"
+        local cur newest
+        cur="$(installed_version)"
+        if [ -z "$cur" ]; then
+            log_info "${BIN_NAME} is not installed; installing ${tag}"
+        elif [ "$cur" = "${tag#v}" ]; then
+            log_info "Already up to date (${cur})"
+            remove_previous
+            return 0
+        else
+            newest="$(printf '%s\n%s\n' "$cur" "${tag#v}" | sort -V | tail -n 1)"
+            if [ "$newest" = "$cur" ]; then
+                log_info "Installed ${cur} is newer than ${tag}; nothing to do (use --release ${tag} to install it anyway)"
+                return 0
+            fi
+            log_info "Updating ${cur} -> ${tag#v}"
+        fi
+        REF="$tag"
+    fi
     if [ "$MODE" = "release" ]; then
         tag="${REF:-$(latest_release_tag)}"
         log_info "Installing release ${tag} on ${DISTRO} (${ARCH})"
@@ -432,6 +529,7 @@ do_uninstall() {
         rm -f "${rc}.bak"
         log_info "Removed the PATH entry from $(basename "$rc")"
     fi
+    remove_previous
     log_info "Done. ~/.nexus_api was kept"
 }
 
@@ -442,7 +540,10 @@ main() {
     WORK="$(mktemp -d)"
     trap 'rm -rf "${WORK}"' EXIT
     log_debug "os=${OS} arch=${ARCH} distro=${DISTRO} pm=${PM} prefix=${PREFIX} mode=${MODE} ref=${REF:-latest}"
-    if [ "$ACTION" = "uninstall" ]; then do_uninstall; else do_install; fi
+    case "$ACTION" in
+        uninstall) do_uninstall ;;
+        *) do_install ;;
+    esac
 }
 
 main "$@"

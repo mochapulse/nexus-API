@@ -14,7 +14,7 @@
         & ([scriptblock]::Create((irm <raw install.ps1 url>))) -Main
 
     Environment variables (used when the matching parameter is not given):
-        NEXUS_API_BRANCH, NEXUS_API_RELEASE, NEXUS_API_PREFIX, NEXUS_API_UNINSTALL=1,
+        NEXUS_API_BRANCH, NEXUS_API_RELEASE, NEXUS_API_PREFIX, NEXUS_API_UPDATE=1, NEXUS_API_UNINSTALL=1,
         NEXUS_API_REPO (owner/name), GITHUB_TOKEN (API rate limits)
 .PARAMETER Release
     Install this release tag, for example v0.0.1.
@@ -24,8 +24,14 @@
     Build the latest commit of this branch, for example feat/mybranch.
 .PARAMETER Prefix
     Install under <Prefix>\bin. Default: %LOCALAPPDATA%\nexus_api.
+.PARAMETER Update
+    Install the latest release only when it is newer than what is installed.
 .PARAMETER Uninstall
-    Remove the binary and the PATH entry. Data in %USERPROFILE%\.nexus_api is kept.
+    Remove every install found (this prefix, the .msi, Program Files, ~\.cargo, PATH) and the PATH
+    entry. Data in %USERPROFILE%\.nexus_api is kept.
+.NOTES
+    Earlier installs are found and removed right before the new binary is placed. An .msi needs
+    administrator rights: the installer asks for one UAC prompt when it is not elevated.
 .EXAMPLE
     .\install.ps1 -Branch feat/mybranch
 #>
@@ -35,6 +41,7 @@ param(
     [switch]$Main,
     [string]$Branch,
     [string]$Prefix,
+    [switch]$Update,
     [switch]$Uninstall
 )
 
@@ -96,6 +103,7 @@ $nexusApiInstall = {
     $prefix = if ($Options.Prefix) { $Options.Prefix } elseif ($env:NEXUS_API_PREFIX) { $env:NEXUS_API_PREFIX } else { Join-Path $env:LOCALAPPDATA 'nexus_api' }
     $binDir = Join-Path $prefix 'bin'
     $exePath = Join-Path $binDir "$Program.exe"
+    $doUpdate = $Options.Update -or ($env:NEXUS_API_UPDATE -eq '1')
     $doUninstall = $Options.Uninstall -or ($env:NEXUS_API_UNINSTALL -eq '1')
 
     # ── Platform and tools ─────────────────────────────────────────────
@@ -246,7 +254,89 @@ $nexusApiInstall = {
         } catch { return '' }
     }
 
+    # ── Earlier installs ───────────────────────────────────────────────
+    $BinName = 'nexus-api'   # what --version prints, and the .msi product name
+
+    function Test-Admin {
+        ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator)
+    }
+
+    function Get-BinaryVersion([string]$Path) {
+        try {
+            $out = [string](& $Path --version 2>$null | Select-Object -First 1)
+            $words = $out.Trim() -split ' '
+            if ($words[0] -eq $BinName) { return $words[-1] }
+        } catch {}
+        return $null
+    }
+
+    # Find-Installs returns objects with Kind (file, cargo, msi), Path, Version and Code (msi only).
+    # The file at the target comes first, the .msi last.
+    function Find-Installs {
+        $msiDir = Join-Path $env:ProgramFiles 'nexus-api'
+        $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        $msi = @(Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $BinName })
+        $cands = @($exePath, (Join-Path $msiDir 'bin\nexus_api.exe'), (Join-Path $env:USERPROFILE '.cargo\bin\nexus_api.exe'))
+        $cands += @(Get-Command $Program -All -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+        $seen = @{}
+        $found = @()
+        foreach ($c in $cands) {
+            if (-not $c -or -not (Test-Path -LiteralPath $c -PathType Leaf)) { continue }
+            $full = [IO.Path]::GetFullPath($c)
+            if ($seen.ContainsKey($full.ToLowerInvariant())) { continue }
+            $seen[$full.ToLowerInvariant()] = $true
+            # a file inside the .msi folder goes away with the .msi
+            if ($msi.Count -and $full.StartsWith($msiDir, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $ver = Get-BinaryVersion $full
+            if (-not $ver) { Write-DebugLog "ignoring ${full}: not a $BinName binary"; continue }
+            $kind = if ($full.StartsWith((Join-Path $env:USERPROFILE '.cargo\bin'), [StringComparison]::OrdinalIgnoreCase)) { 'cargo' } else { 'file' }
+            $found += [pscustomobject]@{ Kind = $kind; Path = $full; Version = $ver; Code = $null }
+        }
+        foreach ($m in $msi) {
+            $found += [pscustomobject]@{ Kind = 'msi'; Path = 'Apps & features'; Version = $m.DisplayVersion; Code = $m.PSChildName }
+        }
+        return $found
+    }
+
+    function Remove-Msi([string]$Code) {
+        $argList = "/x $Code /qn /norestart"
+        try {
+            if (Test-Admin) { $p = Start-Process msiexec.exe -ArgumentList $argList -Wait -PassThru }
+            else {
+                Write-InfoLog 'Removing the .msi needs administrator rights; accept the UAC prompt'
+                $p = Start-Process msiexec.exe -ArgumentList $argList -Wait -PassThru -Verb RunAs
+            }
+            if ($p.ExitCode -in 0, 3010) { Write-InfoLog 'Removed the .msi install' }
+            else { Write-WarnLog "msiexec /x exited with $($p.ExitCode); remove $BinName in Apps & features, it may shadow the new binary" }
+        } catch { Write-WarnLog "could not remove the .msi install: $($_.Exception.Message)" }
+    }
+
+    # Remove-Previous removes every earlier install except the file at the target, which is overwritten.
+    function Remove-Previous([switch]$Replace) {
+        $target = [IO.Path]::GetFullPath($exePath)
+        foreach ($i in @(Find-Installs)) {
+            if ($i.Kind -eq 'file' -and $i.Path -ieq $target) {
+                if ($Replace) { Write-InfoLog "Replacing $BinName $($i.Version) at $($i.Path)" }
+                continue
+            }
+            Write-InfoLog "Removing earlier $BinName $($i.Version) ($($i.Kind)) at $($i.Path)"
+            if ($i.Kind -eq 'msi') { Remove-Msi $i.Code; continue }
+            $removed = $false
+            if ($i.Kind -eq 'cargo' -and (Test-Command 'cargo')) {
+                & cargo uninstall $BinName *> $null
+                $removed = ($LASTEXITCODE -eq 0)
+            }
+            if (-not $removed) {
+                try { Remove-Item -Force -LiteralPath $i.Path } catch { Write-WarnLog "could not remove $($i.Path): $($_.Exception.Message)" }
+            }
+            if (Test-Path -LiteralPath $i.Path) { Write-WarnLog "$($i.Path) is still there; remove it by hand, it may shadow the new binary" }
+        }
+    }
+
     function Install-Binary([string]$Source) {
+        Remove-Previous -Replace
         New-Item -ItemType Directory -Force -Path $binDir | Out-Null
         Copy-Item -Force $Source $exePath
         Write-InfoLog "Installed $exePath"
@@ -321,8 +411,24 @@ $nexusApiInstall = {
     # ── Actions ────────────────────────────────────────────────────────
     function Invoke-Install {
         Initialize-Downloader
-        if ($mode -eq 'release') {
+        $tag = $null
+        if ($doUpdate) {
+            if ($mode -ne 'release') { Stop-Install '-Update works with releases; to rebuild a branch run again with -Main or -Branch <name>' }
             $tag = if ($ref) { $ref } else { Get-LatestReleaseTag }
+            $want = $tag.TrimStart('v')
+            $all = @(Find-Installs)
+            $cur = if ($all.Count) { $all[0].Version } else { '' }
+            if (-not $cur) { Write-InfoLog "$BinName is not installed; installing $tag" }
+            elseif ($cur -eq $want) { Write-InfoLog "Already up to date ($cur)"; Remove-Previous; return }
+            else {
+                $newer = $false
+                try { $newer = ([version]$cur -gt [version]$want) } catch {}
+                if ($newer) { Write-InfoLog "Installed $cur is newer than $tag; nothing to do (use -Release $tag to install it anyway)"; return }
+                Write-InfoLog "Updating $cur -> $want"
+            }
+        }
+        if ($mode -eq 'release') {
+            if (-not $tag) { $tag = if ($ref) { $ref } else { Get-LatestReleaseTag } }
             Write-InfoLog "Installing release $tag on Windows ($env:PROCESSOR_ARCHITECTURE)"
             if (Test-ReleaseAssetSupported) { Install-ReleaseAsset $tag }
             else {
@@ -346,6 +452,7 @@ $nexusApiInstall = {
         if (Test-Path $exePath) { Remove-Item -Force $exePath; Write-InfoLog "Removed $exePath" }
         else { Write-InfoLog "$exePath not found" }
         Remove-UserPath
+        Remove-Previous
         Write-InfoLog 'Done. %USERPROFILE%\.nexus_api was kept'
     }
 
@@ -362,7 +469,7 @@ $nexusApiInstall = {
 
 # `exit` would close the caller's window under `irm | iex`, so only a real script file exits.
 try {
-    & $nexusApiInstall @{ Release = $Release; Main = [bool]$Main; Branch = $Branch; Prefix = $Prefix; Uninstall = [bool]$Uninstall }
+    & $nexusApiInstall @{ Release = $Release; Main = [bool]$Main; Branch = $Branch; Prefix = $Prefix; Update = [bool]$Update; Uninstall = [bool]$Uninstall }
 } catch {
     if ($PSCommandPath) { exit 1 }
     Write-Error $_.Exception.Message

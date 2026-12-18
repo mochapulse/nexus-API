@@ -43,15 +43,35 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/i
 irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
 # a branch, with a piped script (parameters become environment variables)
 $env:NEXUS_API_BRANCH = 'feat/mybranch'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
-# or with a script block and real parameters: -Release, -Main, -Branch, -Prefix, -Uninstall
+# or with a script block and real parameters: -Release, -Main, -Branch, -Prefix, -Update, -Uninstall
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -Main
 ```
 
 Linux options: `--release <tag>`, `--main`, `--<type>/<name>` or `--branch <name>`,
-`--prefix <dir>` (default `~/.local`), `--uninstall`, `--verbose`, `--help`. Releases ship a
+`--prefix <dir>` (default `~/.local`), `--update`, `--uninstall`, `--verbose`, `--help`. Releases ship a
 prebuilt binary for x86_64 glibc Linux and x86_64 Windows, checked against `SHA256SUMS`; any other
-platform (aarch64, Alpine) and every branch install builds from source with cargo. Re-running
-upgrades in place.
+platform (aarch64, Alpine) and every branch install builds from source with cargo.
+
+**Earlier installs.** Before placing the new binary, both installers find every earlier `nexus_api`
+(this prefix, `/usr/local/bin` from the tarball, the `.deb`, `~/.cargo/bin`, the `.msi`, Program
+Files, anything on `PATH`), log its kind and version, and remove it. Nothing is removed if the
+download or build fails. An `.msi` or `.deb` needs root: the installer uses `sudo` or one UAC prompt.
+`--uninstall` removes every install found too. `~/.nexus_api` is never touched.
+
+**Update.** Re-run the installer with `--update` (`-Update`, or `NEXUS_API_UPDATE=1` when piped):
+it installs the latest release only when it is newer than what is installed, and prints
+`Already up to date` otherwise.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --update
+```
+
+```powershell
+$env:NEXUS_API_UPDATE = '1'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
+```
+
+`--update` is for releases. A branch build reports the version it forked from, so re-run with
+`--main` to rebuild a branch.
 
 ## Version
 
