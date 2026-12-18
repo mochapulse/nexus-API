@@ -324,8 +324,9 @@ $nexusApiInstall = {
             Install-FromSource "https://github.com/$RepoSlug/archive/refs/heads/$ref.zip" "branch $ref"
         }
         Add-UserPath
-        & $exePath --version
+        $installed = (& $exePath --version) -join ''
         if ($LASTEXITCODE -ne 0) { Stop-Install 'the installed binary does not run' }
+        Write-InfoLog "Verified: $installed"
         Write-InfoLog 'Ready. Data lives in %USERPROFILE%\.nexus_api (override with NEXUS_API_HOME)'
     }
 
