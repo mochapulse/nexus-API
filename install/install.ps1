@@ -335,9 +335,13 @@ $nexusApiInstall = {
     }
 
     # Remove-Previous removes every earlier install except the file at the target, which is overwritten.
-    function Remove-Previous([switch]$Replace) {
+    # -KeepFirst also keeps the first one found, the copy whose version counts as installed: use it when
+    # nothing is going to be installed.
+    function Remove-Previous([switch]$Replace, [switch]$KeepFirst) {
         $target = [IO.Path]::GetFullPath($exePath)
-        foreach ($i in @(Find-Installs)) {
+        $all = @(Find-Installs)
+        if ($KeepFirst) { $all = @($all | Select-Object -Skip 1) }
+        foreach ($i in $all) {
             if ($i.Kind -eq 'file' -and $i.Path -ieq $target) {
                 if ($Replace) { Write-InfoLog "Replacing $BinName $($i.Version) at $($i.Path)" }
                 continue
@@ -440,7 +444,7 @@ $nexusApiInstall = {
             $all = @(Find-Installs)
             $cur = if ($all.Count) { $all[0].Version } else { '' }
             if (-not $cur) { Write-InfoLog "$BinName is not installed; installing $tag" }
-            elseif ($cur -eq $want) { Write-InfoLog "Already up to date ($cur)"; Remove-Previous; return }
+            elseif ($cur -eq $want) { Write-InfoLog "Already up to date ($cur)"; Remove-Previous -KeepFirst; return }
             else {
                 $newer = $false
                 try { $newer = ([version]$cur -gt [version]$want) } catch {}

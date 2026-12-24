@@ -355,12 +355,16 @@ find_installs() {
     done
 }
 
-# remove_previous [replace]   remove every earlier install except the file at the target, which is overwritten
+# remove_previous [replace|keep-first]   remove every earlier install except the file at the target, which
+# is overwritten. keep-first also keeps the first one found, the copy installed_version reports: use it
+# when nothing is going to be installed.
 remove_previous() {
-    local kind path ver target
+    local kind path ver target index=0
     target="$(resolve_path "${PREFIX}/bin/${PROGRAM}")"
     while IFS='|' read -r -u 3 kind path ver; do
         [ -n "$kind" ] || continue
+        index=$((index + 1))
+        if [ "${1:-}" = "keep-first" ] && [ "$index" -eq 1 ]; then continue; fi
         if [ "$kind" = "file" ] && [ "$path" = "$target" ]; then
             if [ "${1:-}" = "replace" ]; then log_info "Replacing ${BIN_NAME} ${ver} at ${path}"; fi
             continue
@@ -531,7 +535,7 @@ do_install() {
             log_info "${BIN_NAME} is not installed; installing ${tag}"
         elif [ "$cur" = "${tag#v}" ]; then
             log_info "Already up to date (${cur})"
-            remove_previous
+            remove_previous keep-first
             return 0
         else
             newest="$(printf '%s\n%s\n' "$cur" "${tag#v}" | sort -V | tail -n 1)"
