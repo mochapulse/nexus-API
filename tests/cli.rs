@@ -74,9 +74,9 @@ Nexus API
 Usage: nexus_api [COMMAND]
 
 Commands:
-  version, -s  Show the status of this binary
-  update, -u   Update this binary by running the installer [alias: upgrade]
-  help         Print this message or the help of the given subcommand(s)
+  -s, version  Show the status of this binary
+  -u, update   Update this binary by running the installer [alias: upgrade]
+      help     Print this message or the help of the given subcommand(s)
 
 Options:
   -v, --version  Print the version [alias: -V]
@@ -113,6 +113,8 @@ fn invalid_command_lines_exit_with_a_usage_error() {
 
 #[test]
 fn every_short_form_is_accepted() {
+    let help = String::from_utf8(run_clean(&["-u", "-h"]).stdout).unwrap();
+    assert!(help.contains("Usage: nexus_api -u [OPTIONS]"), "{help}");
     for args in [
         &["-s"][..],
         &["-u", "--help"],

@@ -9,6 +9,22 @@ use clap::{ArgAction, Args, CommandFactory, Parser, Subcommand};
 
 use crate::{VERSION, config::logger};
 
+/// Top-level help. The command list is written by hand because clap puts the long name first; the
+/// help test pins it.
+const HELP_TEMPLATE: &str = "\
+{about}
+
+{usage-heading} {usage}
+
+Commands:
+  -s, version  Show the status of this binary
+  -u, update   Update this binary by running the installer [alias: upgrade]
+      help     Print this message or the help of the given subcommand(s)
+
+Options:
+{options}
+";
+
 /// Parsed command line of `nexus_api`.
 #[derive(Debug, Parser)]
 #[command(
@@ -16,7 +32,8 @@ use crate::{VERSION, config::logger};
     bin_name = "nexus_api",
     version = VERSION,
     about,
-    disable_version_flag = true
+    disable_version_flag = true,
+    help_template = HELP_TEMPLATE
 )]
 pub struct Cli {
     /// Print the version
@@ -38,7 +55,11 @@ enum Command {
     #[command(short_flag = 's')]
     Version,
     /// Update this binary by running the installer
-    #[command(short_flag = 'u', visible_alias = "upgrade")]
+    #[command(
+        short_flag = 'u',
+        visible_alias = "upgrade",
+        override_usage = "nexus_api -u [OPTIONS]"
+    )]
     Update(UpdateArgs),
 }
 

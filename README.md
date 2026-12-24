@@ -47,7 +47,7 @@ test and manual run until the program is production-ready. Logs go to stderr as 
 | `nexus_api -u -m` | Builds and installs the latest commit of `main` (`--main`). |
 | `nexus_api -u -b <name>` | Builds and installs the latest commit of that branch (`--branch`). |
 
-At most one of `--release`, `--main` and `--branch` may be given.
+At most one of `-r`, `-m` and `-b` may be given.
 
 `update` needs no `curl` or `irm` typed by hand: it runs the [installer](#install) from `main` as a
 subprocess (`bash` with `curl` on Linux, Windows PowerShell on Windows) and returns its exit code.
@@ -93,7 +93,7 @@ Files, anything on `PATH`), log its kind and version, and remove it. Nothing is 
 download or build fails. An `.msi` or `.deb` needs root: the installer uses `sudo` or one UAC prompt.
 `--uninstall` removes every install found too. `~/.nexus_api` is never touched.
 
-**Update.** Re-run the installer with `--update` (`-Update`, or `NEXUS_API_UPDATE=1` when piped):
+**Update.** Re-run the installer with `-u` (`--update`, or `NEXUS_API_UPDATE=1` when piped):
 it installs the latest release only when it is newer than what is installed, and prints
 `Already up to date` otherwise.
 
@@ -105,9 +105,9 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/i
 $env:NEXUS_API_UPDATE = '1'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
 ```
 
-**Check.** `--check` (`-Check`, or `NEXUS_API_CHECK=1` when piped) shows the installed and latest
-versions and changes nothing. It combines with `--prefix` and a source option, not with
-`--uninstall`.
+**Check.** `-c` (`--check`, or `NEXUS_API_CHECK=1` when piped) shows the installed and latest
+versions and changes nothing. It combines with `-p` and a source option, not with
+`-x`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -c
@@ -117,8 +117,8 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/i
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -c
 ```
 
-`--update` is for releases. A branch build reports the version it forked from, so re-run with
-`--main` to rebuild a branch.
+`-u` is for releases. A branch build reports the version it forked from, so re-run with
+`-m` to rebuild a branch.
 
 ## Version
 
