@@ -335,9 +335,13 @@ $nexusApiInstall = {
     }
 
     # Remove-Previous removes every earlier install except the file at the target, which is overwritten.
-    function Remove-Previous([switch]$Replace) {
+    # -KeepFirst also keeps the first one found, the copy whose version counts as installed: use it when
+    # nothing is going to be installed.
+    function Remove-Previous([switch]$Replace, [switch]$KeepFirst) {
         $target = [IO.Path]::GetFullPath($exePath)
-        foreach ($i in @(Find-Installs)) {
+        $all = @(Find-Installs)
+        if ($KeepFirst) { $all = @($all | Select-Object -Skip 1) }
+        foreach ($i in $all) {
             if ($i.Kind -eq 'file' -and $i.Path -ieq $target) {
                 if ($Replace) { Write-InfoLog "Replacing $BinName $($i.Version) at $($i.Path)" }
                 continue
@@ -440,7 +444,7 @@ $nexusApiInstall = {
             $all = @(Find-Installs)
             $cur = if ($all.Count) { $all[0].Version } else { '' }
             if (-not $cur) { Write-InfoLog "$BinName is not installed; installing $tag" }
-            elseif ($cur -eq $want) { Write-InfoLog "Already up to date ($cur)"; Remove-Previous; return }
+            elseif ($cur -eq $want) { Write-InfoLog "Already up to date ($cur)"; Remove-Previous -KeepFirst; return }
             else {
                 $newer = $false
                 try { $newer = ([version]$cur -gt [version]$want) } catch {}
@@ -519,10 +523,11 @@ $nexusApiInstall = {
     }
 }
 
-# `exit` would close the caller's window under `irm | iex`, so only a real script file exits.
+# `exit` would close the caller's window under `irm | iex`, so only a real script file exits. A piped
+# script rethrows instead: `powershell -Command` then exits non-zero and an interactive window stays open.
 try {
     & $nexusApiInstall @{ Release = $Release; Main = [bool]$Main; Branch = $Branch; Prefix = $Prefix; Update = [bool]$Update; Check = [bool]$Check; Uninstall = [bool]$Uninstall }
 } catch {
     if ($PSCommandPath) { exit 1 }
-    Write-Error $_.Exception.Message
+    throw
 }
