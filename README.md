@@ -1,7 +1,8 @@
 # nexus-API
 
-Rust rewrite of the Nexus API. This stage only holds the project skeleton: logger, program home,
-`VERSION` wiring, CI, and release packaging. There is no API behavior yet.
+Rust rewrite of the Nexus API. This stage holds the project skeleton (logger, program home,
+`VERSION` wiring, CI, release packaging) and the first commands of `nexus_api`: its version, status
+and self-update. There is no API behavior yet.
 
 ## Requirements
 
@@ -11,17 +12,39 @@ Rust 1.87 or newer (edition 2024).
 
 ```bash
 cargo build
-NEXUS_API_HOME="$(mktemp -d)" cargo run          # logs a "started" line on stderr
+NEXUS_API_HOME="$(mktemp -d)" cargo run          # prints the help
 cargo run -- --version                           # prints "nexus-api <VERSION>"
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-Program data lives in `~/.nexus_api` (`db/`, `cache/`, `logs/`), created at startup. Set
-`NEXUS_API_HOME` to use another directory; do so for every test and manual run until the program
-is production-ready. Logs go to stderr as `[YYYY-MM-DD HH:MM:SS.mmm] LEVEL target message`;
+Program data lives in `~/.nexus_api` (`db/`, `cache/`, `logs/`), created by the commands that need
+it; none of the commands below does. Set `NEXUS_API_HOME` to use another directory; do so for every
+test and manual run until the program is production-ready. Logs go to stderr as `[YYYY-MM-DD HH:MM:SS.mmm] LEVEL target message`;
 `NO_COLOR` turns colors off and `FORCE_COLOR` forces them on.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `nexus_api` | Prints the help (also `help`, `-h`, `--help`). |
+| `nexus_api --version`, `-V`, `-v` | Prints one line, `nexus-api <VERSION>`. |
+| `nexus_api version` | Prints the status of this binary, offline: version, executable path, how it was installed (user prefix, system package, cargo, unknown), target and data home. |
+| `nexus_api update` | Installs the latest release, only when it is newer. Alias: `upgrade`. |
+| `nexus_api update --check` | Shows the installed and latest versions and installs nothing. Combines with a source flag. |
+| `nexus_api update --release <tag>` | Installs that release, even when it is older. |
+| `nexus_api update --main` | Builds and installs the latest commit of `main`. |
+| `nexus_api update --branch <name>` | Builds and installs the latest commit of that branch. |
+
+At most one of `--release`, `--main` and `--branch` may be given.
+
+`update` needs no `curl` or `irm` typed by hand: it runs the [installer](#install) from `main` as a
+subprocess (`bash` with `curl` on Linux, Windows PowerShell on Windows) and returns its exit code.
+A binary in `<prefix>/bin` is updated in that prefix; a `.deb` or `.msi` install moves to the default
+user prefix. On Windows the running `.exe` is renamed to `nexus_api.exe.old` first, restored if the
+installer fails and removed by a later `update`. Set `NEXUS_API_INSTALLER` to a local path or a URL
+to run another installer.
 
 ## Install
 
@@ -43,12 +66,12 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/i
 irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
 # a branch, with a piped script (parameters become environment variables)
 $env:NEXUS_API_BRANCH = 'feat/mybranch'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
-# or with a script block and real parameters: -Release, -Main, -Branch, -Prefix, -Update, -Uninstall
+# or with a script block and real parameters: -Release, -Main, -Branch, -Prefix, -Update, -Check, -Uninstall
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -Main
 ```
 
 Linux options: `--release <tag>`, `--main`, `--<type>/<name>` or `--branch <name>`,
-`--prefix <dir>` (default `~/.local`), `--update`, `--uninstall`, `--verbose`, `--help`. Releases ship a
+`--prefix <dir>` (default `~/.local`), `--update`, `--check`, `--uninstall`, `--verbose`, `--help`. Releases ship a
 prebuilt binary for x86_64 glibc Linux and x86_64 Windows, checked against `SHA256SUMS`; any other
 platform (aarch64, Alpine) and every branch install builds from source with cargo.
 
@@ -68,6 +91,18 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/i
 
 ```powershell
 $env:NEXUS_API_UPDATE = '1'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
+```
+
+**Check.** `--check` (`-Check`, or `NEXUS_API_CHECK=1` when piped) shows the installed and latest
+versions and changes nothing. It combines with `--prefix` and a source option, not with
+`--uninstall`.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --check
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -Check
 ```
 
 `--update` is for releases. A branch build reports the version it forked from, so re-run with
