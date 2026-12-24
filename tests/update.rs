@@ -68,7 +68,7 @@ mod unix {
     /// Fake installer: records its arguments and environment, then exits with `FAKE_EXIT`.
     const FAKE: &str = r#"
 printf '%s\n' "$@" > "$RECORD"
-env | grep -E '^NEXUS_API_(UPDATE|UNINSTALL|BRANCH|RELEASE)=' > "$RECORD.env" || true
+env | grep -E '^NEXUS_API_(UPDATE|CHECK|UNINSTALL|BRANCH|RELEASE)=' > "$RECORD.env" || true
 exit "${FAKE_EXIT:-0}"
 "#;
 
@@ -115,6 +115,7 @@ exit "${FAKE_EXIT:-0}"
                 .env("FAKE_EXIT", exit)
                 .env("NEXUS_API_UNINSTALL", "1")
                 .env("NEXUS_API_UPDATE", "1")
+                .env("NEXUS_API_CHECK", "1")
                 .env("NEXUS_API_BRANCH", "leftover")
                 .env("NEXUS_API_RELEASE", "v0.0.0")
                 .output()

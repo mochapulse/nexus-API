@@ -19,8 +19,9 @@ const WINDOWS_INSTALLER_URL: &str =
     "https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1";
 
 /// Variables `install.ps1` reads as if they were switches; only the command line decides here.
-const INSTALLER_SWITCH_ENV: [&str; 4] = [
+const INSTALLER_SWITCH_ENV: [&str; 5] = [
     "NEXUS_API_UPDATE",
+    "NEXUS_API_CHECK",
     "NEXUS_API_UNINSTALL",
     "NEXUS_API_BRANCH",
     "NEXUS_API_RELEASE",
