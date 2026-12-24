@@ -65,6 +65,7 @@ MODE="release"      # release | branch
 REF=""              # release tag (empty = latest) or branch name
 PREFIX="${HOME}/.local"
 ACTION="install"
+CHECK=0
 
 usage() {
     cat <<EOF
@@ -79,6 +80,8 @@ Source (default: the latest GitHub Release):
 Other options:
   --prefix <dir>       install under <dir>/bin (default: ~/.local)
   --update             install the latest release only when it is newer than what is installed
+  --check              show the installed and latest versions and change nothing; combines with
+                       --prefix and a source option (cannot be combined with --uninstall)
   --uninstall          remove every install found and the PATH entry (data in ~/.nexus_api is kept)
   --verbose            show debug messages
   -h, --help           show this help
@@ -108,6 +111,7 @@ parse_args() {
                 PREFIX="$2"; shift ;;
             --prefix=*) PREFIX="${1#--prefix=}" ;;
             --update) ACTION="update" ;;
+            --check) CHECK=1 ;;
             --uninstall) ACTION="uninstall" ;;
             --verbose|-v) VERBOSE=1 ;;
             -h|--help) usage; exit 0 ;;
@@ -118,6 +122,11 @@ parse_args() {
     done
     [ -n "$PREFIX" ] || die "--prefix must not be empty"
     if [ "$MODE" = "branch" ] && [ -z "$REF" ]; then die "empty branch name"; fi
+    # --check wins over --update, and never runs an uninstall.
+    if [ "$CHECK" -eq 1 ]; then
+        [ "$ACTION" != "uninstall" ] || die "--check cannot be combined with --uninstall"
+        ACTION="check"
+    fi
     return 0
 }
 
@@ -284,7 +293,7 @@ ensure_rust() {
 # ── Resolve and download ───────────────────────────────────────────────
 # The /releases/latest redirect needs no API call, so it is not subject to the API rate limit.
 latest_release_tag() {
-    local url="https://github.com/${REPO_SLUG}/releases/latest" final="" tag="" body="${WORK}/latest.json"
+    local url="https://github.com/${REPO_SLUG}/releases/latest" final="" tag="" body=""
     if command -v curl >/dev/null 2>&1; then
         final="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$url" 2>/dev/null || true)"
     else
@@ -293,9 +302,9 @@ latest_release_tag() {
     case "$final" in */releases/tag/*) tag="${final##*/releases/tag/}" ;; esac
     if [ -z "$tag" ]; then
         log_debug "no redirect from ${url}; asking the API"
-        fetch "https://api.github.com/repos/${REPO_SLUG}/releases/latest" "$body" \
+        body="$(fetch "https://api.github.com/repos/${REPO_SLUG}/releases/latest" -)" \
             || die "cannot read the latest release of ${REPO_SLUG} (is there a release? set GITHUB_TOKEN if rate limited)"
-        tag="$(sed -n -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$body" | head -n 1)"
+        tag="$(sed -n -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' <<<"$body" | head -n 1)"
     fi
     [ -n "$tag" ] || die "the latest release of ${REPO_SLUG} has no tag"
     printf '%s' "$tag"
@@ -346,12 +355,16 @@ find_installs() {
     done
 }
 
-# remove_previous [replace]   remove every earlier install except the file at the target, which is overwritten
+# remove_previous [replace|keep-first]   remove every earlier install except the file at the target, which
+# is overwritten. keep-first also keeps the first one found, the copy installed_version reports: use it
+# when nothing is going to be installed.
 remove_previous() {
-    local kind path ver target
+    local kind path ver target index=0
     target="$(resolve_path "${PREFIX}/bin/${PROGRAM}")"
     while IFS='|' read -r -u 3 kind path ver; do
         [ -n "$kind" ] || continue
+        index=$((index + 1))
+        if [ "${1:-}" = "keep-first" ] && [ "$index" -eq 1 ]; then continue; fi
         if [ "$kind" = "file" ] && [ "$path" = "$target" ]; then
             if [ "${1:-}" = "replace" ]; then log_info "Replacing ${BIN_NAME} ${ver} at ${path}"; fi
             continue
@@ -470,7 +483,46 @@ inject_path() {
     log_info "Added ${bin_dir} to PATH in $(basename "$rc"); open a new terminal or run: source ${rc}"
 }
 
+# branch_version <branch>   the version in that branch's VERSION file, its only source
+branch_version() {
+    local ver=""
+    ver="$(fetch "https://raw.githubusercontent.com/${REPO_SLUG}/${1}/VERSION" -)" \
+        || die "cannot read the VERSION file of branch ${1} (does it exist?)"
+    ver="${ver//[[:space:]]/}"
+    [ -n "$ver" ] || die "the VERSION file of branch ${1} is empty"
+    printf '%s' "$ver"
+}
+
 # ── Actions ────────────────────────────────────────────────────────────
+# Read-only: installs no package, writes no file and never asks for root.
+do_check() {
+    command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 \
+        || die "--check needs curl or wget; it installs nothing"
+    local cur latest label tag newest
+    if [ "$MODE" = "branch" ]; then
+        label="branch ${REF}"
+        latest="$(branch_version "$REF")"
+    else
+        label="latest release"
+        [ -z "$REF" ] || label="release ${REF}"
+        tag="${REF:-$(latest_release_tag)}"
+        latest="${tag#v}"
+    fi
+    cur="$(installed_version)"
+    log_info "Installed: ${cur:-none}"
+    log_info "Available: ${latest} (${label})"
+    if [ -z "$cur" ]; then
+        log_info "${BIN_NAME} is not installed"
+    elif [ "$cur" = "$latest" ]; then
+        log_info "Already up to date (${cur})"
+    else
+        newest="$(printf '%s\n%s\n' "$cur" "$latest" | sort -V | tail -n 1)"
+        if [ "$newest" = "$cur" ]; then log_info "Installed ${cur} is newer than ${latest}"
+        else log_info "Update available: ${cur} -> ${latest}"
+        fi
+    fi
+}
+
 do_install() {
     ensure_base_tools
     local tag="" label
@@ -483,7 +535,7 @@ do_install() {
             log_info "${BIN_NAME} is not installed; installing ${tag}"
         elif [ "$cur" = "${tag#v}" ]; then
             log_info "Already up to date (${cur})"
-            remove_previous
+            remove_previous keep-first
             return 0
         else
             newest="$(printf '%s\n%s\n' "$cur" "${tag#v}" | sort -V | tail -n 1)"
@@ -537,6 +589,10 @@ WORK=""
 main() {
     parse_args "$@"
     detect_distro
+    if [ "$ACTION" = "check" ]; then
+        do_check
+        return
+    fi
     WORK="$(mktemp -d)"
     trap 'rm -rf "${WORK}"' EXIT
     log_debug "os=${OS} arch=${ARCH} distro=${DISTRO} pm=${PM} prefix=${PREFIX} mode=${MODE} ref=${REF:-latest}"
