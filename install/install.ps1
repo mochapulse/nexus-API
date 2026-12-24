@@ -14,8 +14,8 @@
         & ([scriptblock]::Create((irm <raw install.ps1 url>))) -Main
 
     Environment variables (used when the matching parameter is not given):
-        NEXUS_API_BRANCH, NEXUS_API_RELEASE, NEXUS_API_PREFIX, NEXUS_API_UPDATE=1, NEXUS_API_UNINSTALL=1,
-        NEXUS_API_REPO (owner/name), GITHUB_TOKEN (API rate limits)
+        NEXUS_API_BRANCH, NEXUS_API_RELEASE, NEXUS_API_PREFIX, NEXUS_API_UPDATE=1, NEXUS_API_CHECK=1,
+        NEXUS_API_UNINSTALL=1, NEXUS_API_REPO (owner/name), GITHUB_TOKEN (API rate limits)
 .PARAMETER Release
     Install this release tag, for example v0.0.1.
 .PARAMETER Main
@@ -26,6 +26,10 @@
     Install under <Prefix>\bin. Default: %LOCALAPPDATA%\nexus_api.
 .PARAMETER Update
     Install the latest release only when it is newer than what is installed.
+.PARAMETER Check
+    Show the installed and latest versions and change nothing: no installs, no removals, no UAC.
+    Combines with -Prefix, -Release, -Main and -Branch, not with -Uninstall. Piped:
+    $env:NEXUS_API_CHECK = '1'
 .PARAMETER Uninstall
     Remove every install found (this prefix, the .msi, Program Files, ~\.cargo, PATH) and the PATH
     entry. Data in %USERPROFILE%\.nexus_api is kept.
@@ -42,6 +46,7 @@ param(
     [string]$Branch,
     [string]$Prefix,
     [switch]$Update,
+    [switch]$Check,
     [switch]$Uninstall
 )
 
@@ -104,6 +109,7 @@ $nexusApiInstall = {
     $binDir = Join-Path $prefix 'bin'
     $exePath = Join-Path $binDir "$Program.exe"
     $doUpdate = $Options.Update -or ($env:NEXUS_API_UPDATE -eq '1')
+    $doCheck = $Options.Check -or ($env:NEXUS_API_CHECK -eq '1')
     $doUninstall = $Options.Uninstall -or ($env:NEXUS_API_UNINSTALL -eq '1')
 
     # ── Platform and tools ─────────────────────────────────────────────
@@ -179,6 +185,13 @@ $nexusApiInstall = {
         }
     }
 
+    # Reads a small text file into memory, so nothing is written to disk and no tool is installed.
+    function Get-Text([string]$Url, [hashtable]$Headers = @{}) {
+        Write-DebugLog "GET $Url"
+        if ($env:GITHUB_TOKEN) { $Headers['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
+        return [string](Invoke-WebRequest -UseBasicParsing -Uri $Url -Headers $Headers).Content
+    }
+
     function Test-ReleaseAssetSupported {
         $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
         return ($arch -eq 'AMD64')
@@ -237,10 +250,9 @@ $nexusApiInstall = {
             if ($location -match '/releases/tag/([^/?#]+)$') { $tag = $Matches[1] }
         } catch { Write-DebugLog "no redirect from /releases/latest: $($_.Exception.Message)" }
         if (-not $tag) {
-            $body = Join-Path $State.Work 'latest.json'
-            try { Get-Download "https://api.github.com/repos/$RepoSlug/releases/latest" $body }
+            try { $body = Get-Text "https://api.github.com/repos/$RepoSlug/releases/latest" }
             catch { Stop-Install "cannot read the latest release of $RepoSlug (is there a release? set GITHUB_TOKEN if rate limited)" }
-            $tag = (Get-Content -Raw $body | ConvertFrom-Json).tag_name
+            $tag = ($body | ConvertFrom-Json).tag_name
         }
         if (-not $tag) { Stop-Install "the latest release of $RepoSlug has no tag" }
         return $tag
@@ -252,6 +264,15 @@ $nexusApiInstall = {
             Get-Download "https://api.github.com/repos/$RepoSlug/commits/$Name" $out @{ Accept = 'application/vnd.github.sha' }
             return (Get-Content -Raw $out).Trim().Substring(0, 12)
         } catch { return '' }
+    }
+
+    # The version in that branch's VERSION file, its only source.
+    function Get-BranchVersion([string]$Name) {
+        try { $text = Get-Text "https://raw.githubusercontent.com/$RepoSlug/$Name/VERSION" }
+        catch { Stop-Install "cannot read the VERSION file of branch $Name (does it exist?)" }
+        $version = $text.Trim()
+        if (-not $version) { Stop-Install "the VERSION file of branch $Name is empty" }
+        return $version
     }
 
     # ── Earlier installs ───────────────────────────────────────────────
@@ -448,6 +469,30 @@ $nexusApiInstall = {
         Write-InfoLog 'Ready. Data lives in %USERPROFILE%\.nexus_api (override with NEXUS_API_HOME)'
     }
 
+    # Read-only: installs nothing, writes no file and never asks for UAC.
+    function Invoke-Check {
+        if ($mode -eq 'branch') {
+            $label = "branch $ref"
+            $latest = Get-BranchVersion $ref
+        } else {
+            $label = if ($ref) { "release $ref" } else { 'latest release' }
+            $tag = if ($ref) { $ref } else { Get-LatestReleaseTag }
+            $latest = $tag.TrimStart('v')
+        }
+        $all = @(Find-Installs)
+        $cur = if ($all.Count) { $all[0].Version } else { '' }
+        Write-InfoLog "Installed: $(if ($cur) { $cur } else { 'none' })"
+        Write-InfoLog "Available: $latest ($label)"
+        if (-not $cur) { Write-InfoLog "$BinName is not installed" }
+        elseif ($cur -eq $latest) { Write-InfoLog "Already up to date ($cur)" }
+        else {
+            $newer = $false
+            try { $newer = ([version]$cur -gt [version]$latest) } catch {}
+            if ($newer) { Write-InfoLog "Installed $cur is newer than $latest" }
+            else { Write-InfoLog "Update available: $cur -> $latest" }
+        }
+    }
+
     function Invoke-Uninstall {
         if (Test-Path $exePath) { Remove-Item -Force $exePath; Write-InfoLog "Removed $exePath" }
         else { Write-InfoLog "$exePath not found" }
@@ -457,6 +502,13 @@ $nexusApiInstall = {
     }
 
     # ── Main ───────────────────────────────────────────────────────────
+    # -Check wins over -Update, never runs an uninstall and needs no work directory.
+    if ($doCheck) {
+        if ($doUninstall) { Stop-Install '-Check cannot be combined with -Uninstall' }
+        Write-DebugLog "mode=$mode ref=$(if ($ref) { $ref } else { 'latest' }) prefix=$prefix"
+        Invoke-Check
+        return
+    }
     $State.Work = Join-Path ([IO.Path]::GetTempPath()) ("nexus_api_install_" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $State.Work | Out-Null
     try {
@@ -469,7 +521,7 @@ $nexusApiInstall = {
 
 # `exit` would close the caller's window under `irm | iex`, so only a real script file exits.
 try {
-    & $nexusApiInstall @{ Release = $Release; Main = [bool]$Main; Branch = $Branch; Prefix = $Prefix; Update = [bool]$Update; Uninstall = [bool]$Uninstall }
+    & $nexusApiInstall @{ Release = $Release; Main = [bool]$Main; Branch = $Branch; Prefix = $Prefix; Update = [bool]$Update; Check = [bool]$Check; Uninstall = [bool]$Uninstall }
 } catch {
     if ($PSCommandPath) { exit 1 }
     Write-Error $_.Exception.Message
