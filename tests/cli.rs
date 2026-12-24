@@ -113,6 +113,10 @@ fn invalid_command_lines_exit_with_a_usage_error() {
 
 #[test]
 fn every_short_form_is_accepted() {
+    for args in [&["-s", "-h"][..], &["help", "version"]] {
+        let help = String::from_utf8(run_clean(args).stdout).unwrap();
+        assert!(help.contains("Usage: nexus_api -s\n"), "{help}");
+    }
     let help = String::from_utf8(run_clean(&["-u", "-h"]).stdout).unwrap();
     assert!(help.contains("Usage: nexus_api -u [OPTIONS]"), "{help}");
     for args in [

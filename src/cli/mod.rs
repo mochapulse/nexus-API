@@ -52,7 +52,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Show the status of this binary
-    #[command(short_flag = 's')]
+    #[command(short_flag = 's', override_usage = "nexus_api -s")]
     Version,
     /// Update this binary by running the installer
     #[command(

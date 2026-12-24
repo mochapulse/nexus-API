@@ -91,7 +91,7 @@ platform (aarch64, Alpine) and every branch install builds from source with carg
 (this prefix, `/usr/local/bin` from the tarball, the `.deb`, `~/.cargo/bin`, the `.msi`, Program
 Files, anything on `PATH`), log its kind and version, and remove it. Nothing is removed if the
 download or build fails. An `.msi` or `.deb` needs root: the installer uses `sudo` or one UAC prompt.
-`--uninstall` removes every install found too. `~/.nexus_api` is never touched.
+`-x` (`--uninstall`) removes every install found too. `~/.nexus_api` is never touched.
 
 **Update.** Re-run the installer with `-u` (`--update`, or `NEXUS_API_UPDATE=1` when piped):
 it installs the latest release only when it is newer than what is installed, and prints
