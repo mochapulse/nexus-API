@@ -134,8 +134,8 @@ fn powershell_quote(value: &str) -> String {
     out
 }
 
-/// The `irm | iex` equivalent that accepts parameters. The explicit `exit 1` is needed because a
-/// script block has no script file, so the installer reports failures with `Write-Error`.
+/// The `irm | iex` equivalent that accepts parameters. A script block has no script file, so the
+/// installer reports a failure by throwing; the `catch` turns that into exit code 1.
 fn powershell_script(url: &str, args: &[Arg]) -> String {
     let mut script = format!(
         "$ErrorActionPreference = 'Stop'; \

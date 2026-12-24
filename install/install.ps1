@@ -523,10 +523,11 @@ $nexusApiInstall = {
     }
 }
 
-# `exit` would close the caller's window under `irm | iex`, so only a real script file exits.
+# `exit` would close the caller's window under `irm | iex`, so only a real script file exits. A piped
+# script rethrows instead: `powershell -Command` then exits non-zero and an interactive window stays open.
 try {
     & $nexusApiInstall @{ Release = $Release; Main = [bool]$Main; Branch = $Branch; Prefix = $Prefix; Update = [bool]$Update; Check = [bool]$Check; Uninstall = [bool]$Uninstall }
 } catch {
     if ($PSCommandPath) { exit 1 }
-    Write-Error $_.Exception.Message
+    throw
 }
