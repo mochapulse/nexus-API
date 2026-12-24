@@ -206,4 +206,26 @@ exit "${FAKE_EXIT:-0}"
         assert!(!out.status.success(), "{out:?}");
         assert!(!fixture.record().exists());
     }
+
+    #[test]
+    fn short_flags_reach_the_installer_in_their_long_form() {
+        for (args, expected) in [
+            (&["-u"][..], &["--update"][..]),
+            (&["-u", "-c"], &["--check"]),
+            (&["-u", "-r", "v0.0.2"], &["--release", "v0.0.2"]),
+            (&["-u", "-m"], &["--main"]),
+            (&["-u", "-b", "feat/x"], &["--branch", "feat/x"]),
+        ] {
+            let fixture = Fixture::new();
+            let installer = fixture.installer.to_str().unwrap();
+            let out = fixture.run(args, installer, "0");
+            assert_eq!(out.status.code(), Some(0), "{args:?}");
+            assert_eq!(out.stderr, Vec::<u8>::new(), "{args:?}");
+            assert_eq!(
+                fixture.recorded(),
+                fixture.with_prefix(expected),
+                "{args:?}"
+            );
+        }
+    }
 }

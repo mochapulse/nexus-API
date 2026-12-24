@@ -21,9 +21,9 @@ use crate::{VERSION, config::logger};
 pub struct Cli {
     /// Print the version
     #[arg(
-        short = 'V',
+        short = 'v',
         long = "version",
-        visible_short_alias = 'v',
+        visible_short_alias = 'V',
         action = ArgAction::Version
     )]
     version_flag: Option<bool>,
@@ -35,9 +35,10 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Show the status of this binary
+    #[command(short_flag = 's')]
     Version,
     /// Update this binary by running the installer
-    #[command(visible_alias = "upgrade")]
+    #[command(short_flag = 'u', visible_alias = "upgrade")]
     Update(UpdateArgs),
 }
 
@@ -45,19 +46,19 @@ enum Command {
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
     /// Show the installed and latest versions without installing
-    #[arg(long)]
+    #[arg(short = 'c', long)]
     pub check: bool,
 
     /// Install the release with this tag
-    #[arg(long, value_name = "TAG", group = "source")]
+    #[arg(short = 'r', long, value_name = "TAG", group = "source")]
     pub release: Option<String>,
 
     /// Build and install the latest commit of main
-    #[arg(long, group = "source")]
+    #[arg(short = 'm', long, group = "source")]
     pub main: bool,
 
     /// Build and install the latest commit of a branch
-    #[arg(long, value_name = "NAME", group = "source")]
+    #[arg(short = 'b', long, value_name = "NAME", group = "source")]
     pub branch: Option<String>,
 }
 

@@ -2,7 +2,7 @@
 # nexus_api installer for Linux (and macOS source builds). Nothing is cloned.
 #
 #   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --main
+#   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -m
 #   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --feat/mybranch
 #
 # Run it with --help for every option.
@@ -72,24 +72,24 @@ usage() {
 Usage: install.sh [option]
 
 Source (default: the latest GitHub Release):
-  --release <tag>      install that release, for example v0.0.1
-  --main               build the latest commit of main (no release needed)
+  -r, --release <tag>  install that release, for example v0.0.1
+  -m, --main           build the latest commit of main (no release needed)
   --<type>/<name>      build the latest commit of that branch, for example --feat/mybranch
-  --branch <name>      same, for any branch name
+  -b, --branch <name>  same, for any branch name
 
 Other options:
-  --prefix <dir>       install under <dir>/bin (default: ~/.local)
-  --update             install the latest release only when it is newer than what is installed
-  --check              show the installed and latest versions and change nothing; combines with
+  -p, --prefix <dir>   install under <dir>/bin (default: ~/.local)
+  -u, --update         install the latest release only when it is newer than what is installed
+  -c, --check          show the installed and latest versions and change nothing; combines with
                        --prefix and a source option (cannot be combined with --uninstall)
-  --uninstall          remove every install found and the PATH entry (data in ~/.nexus_api is kept)
-  --verbose            show debug messages
+  -x, --uninstall      remove every install found and the PATH entry (data in ~/.nexus_api is kept)
+  -v, --verbose        show debug messages
   -h, --help           show this help
 
 Earlier installs (this prefix, /usr/local, the .deb, ~/.cargo, anything on PATH) are found and removed
 right before the new binary is placed.
 
-Piped: curl -fsSL <raw install.sh url> | bash -s -- --main
+Piped: curl -fsSL <raw install.sh url> | bash -s -- -m
 Environment: NEXUS_API_REPO=owner/name (default mochapulse/nexus-API), GITHUB_TOKEN (API limits)
 EOF
 }
@@ -97,22 +97,22 @@ EOF
 parse_args() {
     while [ $# -gt 0 ]; do
         case "$1" in
-            --main) MODE="branch"; REF="main" ;;
-            --branch)
+            -m|--main) MODE="branch"; REF="main" ;;
+            -b|--branch)
                 [ $# -ge 2 ] || die "--branch needs a branch name"
                 MODE="branch"; REF="$2"; shift ;;
             --branch=*) MODE="branch"; REF="${1#--branch=}" ;;
-            --release)
+            -r|--release)
                 [ $# -ge 2 ] || die "--release needs a tag, for example v0.0.1"
                 MODE="release"; REF="$2"; shift ;;
             --release=*) MODE="release"; REF="${1#--release=}" ;;
-            --prefix)
+            -p|--prefix)
                 [ $# -ge 2 ] || die "--prefix needs a directory"
                 PREFIX="$2"; shift ;;
             --prefix=*) PREFIX="${1#--prefix=}" ;;
-            --update) ACTION="update" ;;
-            --check) CHECK=1 ;;
-            --uninstall) ACTION="uninstall" ;;
+            -u|--update) ACTION="update" ;;
+            -c|--check) CHECK=1 ;;
+            -x|--uninstall) ACTION="uninstall" ;;
             --verbose|-v) VERBOSE=1 ;;
             -h|--help) usage; exit 0 ;;
             --*/*) MODE="branch"; REF="${1#--}" ;;

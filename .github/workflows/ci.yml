@@ -273,3 +273,18 @@ jobs:
           Copy-Item -Force $built $exe
           Invoke-Exe update --check | Out-Null
           if (Test-Path "$exe.old") { throw '.old was not removed' }
+
+  linux-compat:
+    name: older glibc (debian 12)
+    # Same runner as the release build.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: The binary prints nothing on stderr on an older distribution
+        run: |
+          docker run --rm -v "$PWD/target/release:/b:ro" debian:12-slim /b/nexus_api -v 2>err.txt
+          cat err.txt
+          test ! -s err.txt

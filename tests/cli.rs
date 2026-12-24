@@ -74,12 +74,12 @@ Nexus API
 Usage: nexus_api [COMMAND]
 
 Commands:
-  version  Show the status of this binary
-  update   Update this binary by running the installer [alias: upgrade]
-  help     Print this message or the help of the given subcommand(s)
+  version, -s  Show the status of this binary
+  update, -u   Update this binary by running the installer [alias: upgrade]
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
-  -V, --version  Print the version [alias: -v]
+  -v, --version  Print the version [alias: -V]
   -h, --help     Print help
 ";
 
@@ -108,5 +108,19 @@ fn invalid_command_lines_exit_with_a_usage_error() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert_eq!(out.stdout, Vec::<u8>::new(), "{args:?}");
         assert!(!out.stderr.is_empty(), "{args:?}");
+    }
+}
+
+#[test]
+fn every_short_form_is_accepted() {
+    for args in [
+        &["-s"][..],
+        &["-u", "--help"],
+        &["update", "-c", "-r", "v1", "--help"],
+        &["-u", "-c", "-m", "--help"],
+        &["-u", "-b", "x", "--help"],
+    ] {
+        let out = run_clean(args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
     }
 }

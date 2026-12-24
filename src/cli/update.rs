@@ -277,7 +277,7 @@ pub fn run(args: &UpdateArgs) -> ExitCode {
         }
     }
 
-    tracing::debug!(?command, "running the installer");
+    tracing::trace!(?command, "running the installer");
     let status = command.status();
 
     if swapped && !status.as_ref().is_ok_and(std::process::ExitStatus::success) {

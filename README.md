@@ -38,14 +38,14 @@ test and manual run until the program is production-ready. Logs go to stderr as 
 
 | Command | What it does |
 | --- | --- |
-| `nexus_api` | Prints the help (also `help`, `-h`, `--help`). |
-| `nexus_api --version`, `-V`, `-v` | Prints one line, `nexus-api <VERSION>`. |
-| `nexus_api version` | Prints the status of this binary, offline: version, executable path, how it was installed (user prefix, system package, cargo, unknown), target and data home. |
-| `nexus_api update` | Installs the latest release, only when it is newer. Alias: `upgrade`. |
-| `nexus_api update --check` | Shows the installed and latest versions and installs nothing. Combines with a source flag. |
-| `nexus_api update --release <tag>` | Installs that release, even when it is older. |
-| `nexus_api update --main` | Builds and installs the latest commit of `main`. |
-| `nexus_api update --branch <name>` | Builds and installs the latest commit of that branch. |
+| `nexus_api` | Prints the help (also `-h`, `--help`, `help`). |
+| `nexus_api -v` | Prints one line, `nexus-api <VERSION>` (also `-V`, `--version`). |
+| `nexus_api -s` | Prints the status of this binary, offline: version, executable path, how it was installed (user prefix, system package, cargo, unknown), target and data home (also `version`). |
+| `nexus_api -u` | Installs the latest release, only when it is newer (also `update`, `upgrade`). |
+| `nexus_api -u -c` | Shows the installed and latest versions and installs nothing (`--check`). Combines with a source flag. |
+| `nexus_api -u -r <tag>` | Installs that release, even when it is older (`--release`). |
+| `nexus_api -u -m` | Builds and installs the latest commit of `main` (`--main`). |
+| `nexus_api -u -b <name>` | Builds and installs the latest commit of that branch (`--branch`). |
 
 At most one of `--release`, `--main` and `--branch` may be given.
 
@@ -66,8 +66,8 @@ install any missing tool (curl or wget, tar, a C toolchain and Rust for source b
 # Linux: latest release
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash
 # a specific release, or the latest commit of a branch (no release needed)
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --release v0.0.1
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --main
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -r v0.0.1
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -m
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --feat/mybranch
 ```
 
@@ -76,12 +76,14 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/i
 irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
 # a branch, with a piped script (parameters become environment variables)
 $env:NEXUS_API_BRANCH = 'feat/mybranch'; irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1 | iex
-# or with a script block and real parameters: -Release, -Main, -Branch, -Prefix, -Update, -Check, -Uninstall
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -Main
+# or with a script block and real parameters: -r, -m, -b, -p, -u, -c, -x
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -m
 ```
 
-Linux options: `--release <tag>`, `--main`, `--<type>/<name>` or `--branch <name>`,
-`--prefix <dir>` (default `~/.local`), `--update`, `--check`, `--uninstall`, `--verbose`, `--help`. Releases ship a
+Options, short first: `-r`/`--release <tag>`, `-m`/`--main`, `-b`/`--branch <name>` (or `--<type>/<name>`),
+`-p`/`--prefix <dir>` (default `~/.local`), `-u`/`--update`, `-c`/`--check`, `-x`/`--uninstall`,
+`-v`/`--verbose`, `-h`/`--help`. In PowerShell: `-r`/`-Release`, `-m`/`-Main`, `-b`/`-Branch`, `-p`/`-Prefix`,
+`-u`/`-Update`, `-c`/`-Check`, `-x`/`-Uninstall`. Releases ship a
 prebuilt binary for x86_64 glibc Linux and x86_64 Windows, checked against `SHA256SUMS`; any other
 platform (aarch64, Alpine) and every branch install builds from source with cargo.
 
@@ -96,7 +98,7 @@ it installs the latest release only when it is newer than what is installed, and
 `Already up to date` otherwise.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --update
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -u
 ```
 
 ```powershell
@@ -108,11 +110,11 @@ versions and changes nothing. It combines with `--prefix` and a source option, n
 `--uninstall`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --check
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -c
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -Check
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.ps1))) -c
 ```
 
 `--update` is for releases. A branch build reports the version it forked from, so re-run with
