@@ -38,10 +38,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: shellcheck install/install.sh
+      - name: Check before installing changes nothing
+        env:
+          NO_COLOR: "1"
+        run: |
+          ./install/install.sh --check --prefix "$RUNNER_TEMP/release" 2>&1 | tee "$RUNNER_TEMP/check.log"
+          grep -q "Installed: none" "$RUNNER_TEMP/check.log"
+          grep -q "Available: .* (latest release)" "$RUNNER_TEMP/check.log"
+          test ! -e "$RUNNER_TEMP/release"
       - name: Latest release
         run: |
           ./install/install.sh --prefix "$RUNNER_TEMP/release"
           "$RUNNER_TEMP/release/bin/nexus_api" --version
+      - name: Check an installed copy
+        env:
+          NO_COLOR: "1"
+        run: |
+          exe="$RUNNER_TEMP/release/bin/nexus_api"
+          before="$(sha256sum "$exe")"
+          ./install/install.sh --check --prefix "$RUNNER_TEMP/release" 2>&1 | tee "$RUNNER_TEMP/check.log"
+          grep -q "Already up to date" "$RUNNER_TEMP/check.log"
+          ./install/install.sh --check --release v0.0.1 --prefix "$RUNNER_TEMP/release" 2>&1 | tee "$RUNNER_TEMP/check.log"
+          grep -q "is newer than 0.0.1" "$RUNNER_TEMP/check.log"
+          ./install/install.sh --check --branch "$BRANCH" --prefix "$RUNNER_TEMP/release" 2>&1 | tee "$RUNNER_TEMP/check.log"
+          grep -q "(branch $BRANCH)" "$RUNNER_TEMP/check.log"
+          if ./install/install.sh --check --branch does-not-exist --prefix "$RUNNER_TEMP/release"; then exit 1; fi
+          if ./install/install.sh --check --uninstall --prefix "$RUNNER_TEMP/release"; then exit 1; fi
+          test "$(sha256sum "$exe")" = "$before"
       - name: Latest commit of this branch (source build)
         run: |
           ./install/install.sh --branch "$BRANCH" --prefix "$RUNNER_TEMP/branch"
@@ -78,11 +101,43 @@ jobs:
       BRANCH: ${{ github.head_ref || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check before installing changes nothing (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $env:NO_COLOR = '1'
+          $log = ./install/install.ps1 -Check -Prefix "$env:RUNNER_TEMP\release" *>&1 | Out-String
+          Write-Host $log
+          if ($log -notmatch 'Installed: none') { throw 'expected no install' }
+          if ($log -notmatch 'Available: \S+ \(latest release\)') { throw 'no latest version' }
+          if (Test-Path "$env:RUNNER_TEMP\release") { throw 'the check wrote to the prefix' }
       - name: Latest release (Windows PowerShell 5.1)
         shell: powershell
         run: |
           ./install/install.ps1 -Prefix "$env:RUNNER_TEMP\release"
           & "$env:RUNNER_TEMP\release\bin\nexus_api.exe" --version
+      - name: Check an installed copy (script and piped forms)
+        shell: pwsh
+        run: |
+          $env:NO_COLOR = '1'
+          $prefix = "$env:RUNNER_TEMP\release"
+          $exe = "$prefix\bin\nexus_api.exe"
+          $before = (Get-FileHash $exe).Hash
+          $log = ./install/install.ps1 -Check -Prefix $prefix *>&1 | Out-String
+          Write-Host $log
+          if ($log -notmatch 'Already up to date') { throw 'expected up to date' }
+          $log = ./install/install.ps1 -Check -Release v0.0.1 -Prefix $prefix *>&1 | Out-String
+          Write-Host $log
+          if ($log -notmatch 'is newer than 0\.0\.1') { throw 'expected a newer install' }
+          ./install/install.ps1 -Check -Branch does-not-exist -Prefix $prefix
+          if ($LASTEXITCODE -eq 0) { throw 'a failed check must exit non-zero' }
+          ./install/install.ps1 -Check -Uninstall -Prefix $prefix
+          if ($LASTEXITCODE -eq 0) { throw '-Check -Uninstall must be rejected' }
+          $env:NEXUS_API_CHECK = '1'; $env:NEXUS_API_PREFIX = $prefix
+          $log = Get-Content -Raw install/install.ps1 | Invoke-Expression *>&1 | Out-String
+          Write-Host $log
+          if ($log -notmatch 'Already up to date') { throw 'the piped check did not run' }
+          if ((Get-FileHash $exe).Hash -ne $before) { throw 'the check changed the install' }
+          exit 0
       - name: Latest commit of this branch (PowerShell 7, source build)
         shell: pwsh
         run: |
@@ -127,3 +182,94 @@ jobs:
           Remove-Item Env:NEXUS_API_RELEASE; $env:NEXUS_API_UPDATE = '1'
           Get-Content -Raw install/install.ps1 | Invoke-Expression
           if ((& "$env:RUNNER_TEMP\upd51\bin\nexus_api.exe" --version) -eq 'nexus-api 0.0.1') { throw 'not updated' }
+
+  # End to end: the built binary updates itself with the installer of this checkout.
+  self-update:
+    name: self-update (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      NO_COLOR: "1"
+      INSTALLER_BASE_URL: https://raw.githubusercontent.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/install
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Older than any release with these commands, so that the replacement shows in --version.
+      - name: Build a binary that reports 0.0.1
+        shell: bash
+        run: |
+          echo 0.0.1 > VERSION
+          cargo build --release --locked
+
+      - name: Update the running binary (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          NEXUS_API_INSTALLER: ${{ github.workspace }}/install/install.sh
+        run: |
+          export NEXUS_API_HOME="$RUNNER_TEMP/self-home"
+          built=target/release/nexus_api
+          exe="$RUNNER_TEMP/self/bin/nexus_api"
+          log="$RUNNER_TEMP/self.log"
+          install -D -m 0755 "$built" "$exe"
+          test "$("$exe" --version)" = "nexus-api 0.0.1"
+
+          "$exe" update --check 2>&1 | tee "$log"
+          grep -q "Update available: 0.0.1 -> " "$log"
+          NEXUS_API_INSTALLER="$INSTALLER_BASE_URL/install.sh" "$exe" update --check 2>&1 | tee "$log"
+          grep -q "Update available: 0.0.1 -> " "$log"
+          cmp "$built" "$exe"
+
+          if "$exe" update --release v0.0.0; then exit 1; fi
+          cmp "$built" "$exe"
+
+          "$exe" update --release v0.0.2 2>&1 | tee "$log"
+          grep -q "Checksum verified" "$log"
+          test "$("$exe" --version)" = "nexus-api 0.0.2"
+
+      # PowerShell 7 on purpose: `update` starts Windows PowerShell from a pwsh environment.
+      - name: Update the running .exe (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          NEXUS_API_INSTALLER: ${{ github.workspace }}\install\install.ps1
+        run: |
+          $env:NEXUS_API_HOME = "$env:RUNNER_TEMP\self-home"
+          $built = 'target\release\nexus_api.exe'
+          $exe = "$env:RUNNER_TEMP\self\bin\nexus_api.exe"
+          New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
+          Copy-Item $built $exe
+          $hash = (Get-FileHash $built).Hash
+          if ((& $exe --version) -ne 'nexus-api 0.0.1') { throw 'unexpected version of the built binary' }
+
+          function Invoke-Exe {
+            $log = & $exe @args 2>&1 | Out-String
+            Write-Host $log
+            if ($LASTEXITCODE -ne 0) { throw "'$args' exited with $LASTEXITCODE" }
+            $log
+          }
+
+          if ((Invoke-Exe update --check) -notmatch 'Update available: 0\.0\.1 -> ') { throw 'no update reported' }
+          $checkout = $env:NEXUS_API_INSTALLER
+          $env:NEXUS_API_INSTALLER = "$env:INSTALLER_BASE_URL/install.ps1"
+          if ((Invoke-Exe update --check) -notmatch 'Update available: 0\.0\.1 -> ') { throw 'no update reported (URL)' }
+          $env:NEXUS_API_INSTALLER = $checkout
+          if ((Get-FileHash $exe).Hash -ne $hash) { throw 'the check changed the binary' }
+
+          & $exe update --release v0.0.0
+          if ($LASTEXITCODE -eq 0) { throw 'a missing release must fail' }
+          if ((Get-FileHash $exe).Hash -ne $hash) { throw 'the binary was not restored' }
+          if (Test-Path "$exe.old") { throw '.old was left after a failed update' }
+
+          if ((Invoke-Exe update --release v0.0.2) -notmatch 'Checksum verified') { throw 'the download was not verified' }
+          if ((& $exe --version) -ne 'nexus-api 0.0.2') { throw 'not replaced' }
+          if ((Get-FileHash "$exe.old").Hash -ne $hash) { throw 'the running binary was not set aside' }
+
+          # The next run of a binary with this command removes the .old file.
+          Copy-Item -Force $built $exe
+          Invoke-Exe update --check | Out-Null
+          if (Test-Path "$exe.old") { throw '.old was not removed' }
