@@ -35,38 +35,78 @@ fn version_flag_prints_the_version_file_and_creates_nothing() {
     assert!(!home.exists(), "--version must not create the home");
 }
 
-#[test]
-fn start_logs_the_started_line_and_creates_the_home_dirs() {
+/// Runs the binary inside an empty directory and checks that it left nothing behind.
+fn run_clean(args: &[&str]) -> std::process::Output {
     let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    let out = run(&[], &home, &[]);
-    assert!(out.status.success());
-    assert_eq!(out.stdout, Vec::<u8>::new());
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    let line = stderr.lines().next().unwrap();
-    assert!(line.starts_with('['), "{line}");
-    assert!(
-        line.contains(&format!(
-            "] INFO nexus_api nexus-api {} started, home {}",
-            version_file(),
-            home.display()
-        )),
-        "{line}"
+    let out = Command::new(env!("CARGO_BIN_EXE_nexus_api"))
+        .args(args)
+        .current_dir(tmp.path())
+        .env("NEXUS_API_HOME", tmp.path().join("home"))
+        .env_remove("FORCE_COLOR")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert_eq!(
+        fs::read_dir(tmp.path()).unwrap().count(),
+        0,
+        "{args:?} must create nothing"
     );
-    for sub in ["db", "cache", "logs"] {
-        assert!(home.join(sub).is_dir());
+    out
+}
+
+#[test]
+fn every_version_flag_prints_one_line_and_creates_nothing() {
+    for flag in ["--version", "-V", "-v"] {
+        let out = run_clean(&[flag]);
+        assert_eq!(out.status.code(), Some(0), "{flag}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            format!("nexus-api {}\n", version_file()),
+            "{flag}"
+        );
+        assert_eq!(out.stderr, Vec::<u8>::new(), "{flag}");
+    }
+}
+
+const HELP: &str = "\
+Nexus API
+
+Usage: nexus_api [COMMAND]
+
+Commands:
+  version  Show the status of this binary
+  update   Update this binary by running the installer [alias: upgrade]
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -V, --version  Print the version [alias: -v]
+  -h, --help     Print help
+";
+
+#[test]
+fn no_arguments_and_help_flags_print_the_help_and_create_nothing() {
+    for args in [&[][..], &["--help"], &["-h"], &["help"]] {
+        let out = run_clean(args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), HELP, "{args:?}");
+        assert_eq!(out.stderr, Vec::<u8>::new(), "{args:?}");
     }
 }
 
 #[test]
-fn force_color_adds_ansi_codes_to_the_log_line() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_nexus_api"));
-    let out = cmd
-        .env("NEXUS_API_HOME", tmp.path().join("h"))
-        .env_remove("NO_COLOR")
-        .env("FORCE_COLOR", "1")
-        .output()
-        .unwrap();
-    assert!(String::from_utf8(out.stderr).unwrap().contains("\x1b["));
+fn invalid_command_lines_exit_with_a_usage_error() {
+    for args in [
+        &["init"][..],
+        &["--nope"],
+        &["update", "--release"],
+        &["update", "--branch"],
+        &["update", "--release", "v1", "--main"],
+        &["update", "--release", "v1", "--branch", "b"],
+        &["update", "--main", "--branch", "b"],
+    ] {
+        let out = run_clean(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(out.stdout, Vec::<u8>::new(), "{args:?}");
+        assert!(!out.stderr.is_empty(), "{args:?}");
+    }
 }
