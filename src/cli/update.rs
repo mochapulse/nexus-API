@@ -169,6 +169,9 @@ fn installer_command(os: Os, installer: &Installer, args: &[Arg]) -> Command {
         }
         Os::Windows => {
             let mut cmd = Command::new("powershell");
+            // PowerShell 7 exports its own module path, with which Windows PowerShell cannot load
+            // `Get-FileHash`; without the variable it builds its default one.
+            cmd.env_remove("PSModulePath");
             cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass"]);
             match installer {
                 Installer::Url(url) => {
@@ -436,6 +439,16 @@ mod tests {
                 "a'; exit 0 #",
             ]
         );
+    }
+
+    #[test]
+    fn windows_powershell_does_not_inherit_the_module_path() {
+        let installer = Installer::File("i.ps1".into());
+        let cleared = (OsStr::new("PSModulePath"), None);
+        let windows = installer_command(Os::Windows, &installer, &[]);
+        assert!(windows.get_envs().any(|env| env == cleared));
+        let unix = installer_command(Os::Unix, &installer, &[]);
+        assert_eq!(unix.get_envs().count(), 0);
     }
 
     #[test]
