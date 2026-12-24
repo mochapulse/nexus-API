@@ -9,6 +9,22 @@ use clap::{ArgAction, Args, CommandFactory, Parser, Subcommand};
 
 use crate::{VERSION, config::logger};
 
+/// Top-level help. The command list is written by hand because clap puts the long name first; the
+/// help test pins it.
+const HELP_TEMPLATE: &str = "\
+{about}
+
+{usage-heading} {usage}
+
+Commands:
+  -s, version  Show the status of this binary
+  -u, update   Update this binary by running the installer [alias: upgrade]
+      help     Print this message or the help of the given subcommand(s)
+
+Options:
+{options}
+";
+
 /// Parsed command line of `nexus_api`.
 #[derive(Debug, Parser)]
 #[command(
@@ -16,14 +32,15 @@ use crate::{VERSION, config::logger};
     bin_name = "nexus_api",
     version = VERSION,
     about,
-    disable_version_flag = true
+    disable_version_flag = true,
+    help_template = HELP_TEMPLATE
 )]
 pub struct Cli {
     /// Print the version
     #[arg(
-        short = 'V',
+        short = 'v',
         long = "version",
-        visible_short_alias = 'v',
+        visible_short_alias = 'V',
         action = ArgAction::Version
     )]
     version_flag: Option<bool>,
@@ -35,9 +52,14 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Show the status of this binary
+    #[command(short_flag = 's', override_usage = "nexus_api -s")]
     Version,
     /// Update this binary by running the installer
-    #[command(visible_alias = "upgrade")]
+    #[command(
+        short_flag = 'u',
+        visible_alias = "upgrade",
+        override_usage = "nexus_api -u [OPTIONS]"
+    )]
     Update(UpdateArgs),
 }
 
@@ -45,19 +67,19 @@ enum Command {
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
     /// Show the installed and latest versions without installing
-    #[arg(long)]
+    #[arg(short = 'c', long)]
     pub check: bool,
 
     /// Install the release with this tag
-    #[arg(long, value_name = "TAG", group = "source")]
+    #[arg(short = 'r', long, value_name = "TAG", group = "source")]
     pub release: Option<String>,
 
     /// Build and install the latest commit of main
-    #[arg(long, group = "source")]
+    #[arg(short = 'm', long, group = "source")]
     pub main: bool,
 
     /// Build and install the latest commit of a branch
-    #[arg(long, value_name = "NAME", group = "source")]
+    #[arg(short = 'b', long, value_name = "NAME", group = "source")]
     pub branch: Option<String>,
 }
 

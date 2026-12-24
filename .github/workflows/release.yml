@@ -36,7 +36,8 @@ jobs:
 
   linux:
     needs: verify
-    runs-on: ubuntu-latest
+    # The oldest supported glibc: a binary built on a newer one warns or fails on older distributions.
+    runs-on: ubuntu-22.04
     env:
       VERSION: ${{ needs.verify.outputs.version }}
     steps:

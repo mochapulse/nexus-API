@@ -11,7 +11,10 @@
     A piped script cannot take parameters. Use environment variables instead:
         $env:NEXUS_API_BRANCH = 'feat/mybranch'; irm <raw install.ps1 url> | iex
     or a script block:
-        & ([scriptblock]::Create((irm <raw install.ps1 url>))) -Main
+        & ([scriptblock]::Create((irm <raw install.ps1 url>))) -m
+
+    Short forms: -r (Release), -m (Main), -b (Branch), -p (Prefix), -u (Update), -c (Check),
+    -x (Uninstall).
 
     Environment variables (used when the matching parameter is not given):
         NEXUS_API_BRANCH, NEXUS_API_RELEASE, NEXUS_API_PREFIX, NEXUS_API_UPDATE=1, NEXUS_API_CHECK=1,
@@ -41,13 +44,13 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Release,
-    [switch]$Main,
-    [string]$Branch,
-    [string]$Prefix,
-    [switch]$Update,
-    [switch]$Check,
-    [switch]$Uninstall
+    [Alias('r')][string]$Release,
+    [Alias('m')][switch]$Main,
+    [Alias('b')][string]$Branch,
+    [Alias('p')][string]$Prefix,
+    [Alias('u')][switch]$Update,
+    [Alias('c')][switch]$Check,
+    [Alias('x')][switch]$Uninstall
 )
 
 # Everything runs inside this block so that, under `irm | iex`, no function, variable or
