@@ -1,8 +1,8 @@
 //! Filesystem paths. Everything the program writes lives under `~/.nexus_api`.
 //!
-//! Resolve every path here and nowhere else. Nothing is created until [`ensure_dirs`] is called
-//! once at startup. Set `<PACKAGE>_HOME` (upper case) to use another directory, as tests and
-//! development runs must do until the program is production-ready.
+//! Resolve every path here and nowhere else. Nothing is created until a command that needs the
+//! home calls [`ensure_dirs`]. Set `<PACKAGE>_HOME` (upper case) to use another directory, as tests
+//! and development runs must do until the program is production-ready.
 
 use std::{
     env,
@@ -73,6 +73,7 @@ fn create_under(home: &Path) -> io::Result<()> {
 /// # Errors
 ///
 /// Returns the I/O error of the first directory that cannot be created.
+#[allow(dead_code, reason = "no command creates the home yet")]
 pub fn ensure_dirs() -> io::Result<PathBuf> {
     let home = home();
     create_under(&home)?;
