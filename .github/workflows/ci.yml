@@ -285,6 +285,7 @@ jobs:
       - run: cargo build --release --locked
       - name: The binary prints nothing on stderr on an older distribution
         run: |
+          docker pull -q debian:12-slim # pull messages would land in err.txt
           docker run --rm -v "$PWD/target/release:/b:ro" debian:12-slim /b/nexus_api -v 2>err.txt
           cat err.txt
           test ! -s err.txt
