@@ -4,6 +4,16 @@ Rust rewrite of the Nexus API. This stage holds the project skeleton (logger, pr
 `VERSION` wiring, CI, release packaging) and the first commands of `nexus_api`: its version, status
 and self-update. There is no API behavior yet.
 
+## `nexus_api` and `nexus-API` are different programs
+
+| Command | Program |
+|---|---|
+| `nexus_api` (underscore) | This Rust rewrite. It only reports and updates itself for now. |
+| `nexus-API` (hyphen) | The legacy Python CLI, installed as a shell alias by its `deploy-cli-linux.sh`. |
+
+Keep the legacy CLI while `wol`, `health`, `poweroff`, `sleep`, `telemetry` and `mc-server` are not
+rewritten: it is the only one that has them. The installers here do not remove it.
+
 ## Requirements
 
 Rust 1.87 or newer (edition 2024).
