@@ -6,7 +6,7 @@ use std::{fs, path::Path, process::Command};
 fn version_command_prints_the_status_and_creates_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
-    let out = Command::new(env!("CARGO_BIN_EXE_nexus_api"))
+    let out = Command::new(env!("CARGO_BIN_EXE_nexus_cli"))
         .arg("version")
         .current_dir(tmp.path())
         .env("NEXUS_API_HOME", &home)
@@ -21,13 +21,14 @@ fn version_command_prints_the_status_and_creates_nothing() {
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines.len(), 5, "{stdout}");
 
-    let version = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/VERSION")).unwrap();
-    assert_eq!(lines[0], format!("nexus-api {}", version.trim()));
+    let version =
+        fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../VERSION")).unwrap();
+    assert_eq!(lines[0], format!("nexus-cli {}", version.trim()));
 
     let exe = lines[1].strip_prefix("executable: ").expect(&stdout);
     assert_eq!(
         fs::canonicalize(exe).unwrap(),
-        fs::canonicalize(env!("CARGO_BIN_EXE_nexus_api")).unwrap()
+        fs::canonicalize(env!("CARGO_BIN_EXE_nexus_cli")).unwrap()
     );
     // A build under `target/` is none of the known install locations.
     assert_eq!(lines[2], "installed: unknown");

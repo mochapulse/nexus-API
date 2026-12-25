@@ -456,32 +456,32 @@ mod tests {
         let prefix =
             |exe: &str, pf: Option<&str>| install_prefix(Path::new(exe), pf.map(Path::new));
         assert_eq!(
-            prefix("/home/u/.local/bin/nexus_api", None),
+            prefix("/home/u/.local/bin/nexus_cli", None),
             Some("/home/u/.local".into())
         );
         assert_eq!(
-            prefix("/usr/local/bin/nexus_api", None),
+            prefix("/usr/local/bin/nexus_cli", None),
             Some("/usr/local".into())
         );
-        assert_eq!(prefix("/usr/bin/nexus_api", None), None);
-        assert_eq!(prefix("/repo/target/debug/nexus_api", None), None);
-        assert_eq!(prefix("bin/nexus_api", None), None);
+        assert_eq!(prefix("/usr/bin/nexus_cli", None), None);
+        assert_eq!(prefix("/repo/target/debug/nexus_cli", None), None);
+        assert_eq!(prefix("bin/nexus_cli", None), None);
         let pf = Some("C:/Program Files");
         assert_eq!(
-            prefix("c:/program files/nexus-api/bin/nexus_api.exe", pf),
+            prefix("c:/program files/nexus-cli/bin/nexus_cli.exe", pf),
             None
         );
         assert_eq!(
-            prefix("C:/Users/u/nexus_api/bin/nexus_api.exe", pf),
-            Some("C:/Users/u/nexus_api".into())
+            prefix("C:/Users/u/nexus_cli/bin/nexus_cli.exe", pf),
+            Some("C:/Users/u/nexus_cli".into())
         );
     }
 
     #[test]
     fn the_executable_is_set_aside_as_a_copy_and_can_be_restored() {
         let tmp = tempfile::tempdir().unwrap();
-        let exe = tmp.path().join("nexus_api.exe");
-        let old = tmp.path().join("nexus_api.exe.old");
+        let exe = tmp.path().join("nexus_cli.exe");
+        let old = tmp.path().join("nexus_cli.exe.old");
         fs::write(&exe, "running").unwrap();
         fs::write(&old, "stale").unwrap();
 
@@ -503,6 +503,6 @@ mod tests {
     #[test]
     fn setting_aside_a_missing_executable_fails() {
         let tmp = tempfile::tempdir().unwrap();
-        assert!(set_aside(&tmp.path().join("nexus_api.exe")).is_err());
+        assert!(set_aside(&tmp.path().join("nexus_cli.exe")).is_err());
     }
 }

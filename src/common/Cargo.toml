@@ -1,0 +1,27 @@
+[package]
+name = "nexus-common"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+description = "Logger, paths, runtime constants and version shared by the Nexus programs"
+build = "build.rs"
+
+[lib]
+name = "common"
+path = "lib.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "registry"] }
+
+[target.'cfg(windows)'.dependencies]
+enable-ansi-support = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,18 +1,17 @@
 # nexus-API
 
-Rust rewrite of the Nexus API. This stage holds the project skeleton (logger, program home,
-`VERSION` wiring, CI, release packaging) and the first commands of `nexus_api`: its version, status
-and self-update. There is no API behavior yet.
+Rust rewrite of the Nexus API, as two programs with one `VERSION`:
 
-## `nexus_api` and `nexus-API` are different programs
+| Program | What it is | Source |
+|---|---|---|
+| `nexus_cli` | Command line for your machines. It reports and updates itself for now. | `src/nexus_cli/` |
+| `nexus_api` | API server for the host. It only answers a health check for now. | `src/nexus_api/` |
 
-| Command | Program |
-|---|---|
-| `nexus_api` (underscore) | This Rust rewrite. It only reports and updates itself for now. |
-| `nexus-API` (hyphen) | The legacy Python CLI, installed as a shell alias by its `deploy-cli-linux.sh`. |
+`src/common/` holds what both share. `nexus-API` (hyphen) is the legacy Python CLI: keep it while `wol`,
+`health`, `poweroff`, `sleep`, `telemetry` and `mc-server` are not rewritten. Nothing here removes it.
 
-Keep the legacy CLI while `wol`, `health`, `poweroff`, `sleep`, `telemetry` and `mc-server` are not
-rewritten: it is the only one that has them. The installers here do not remove it.
+Releases before v0.0.5 called the command line `nexus_api`. They are not supported: the installers refuse
+them, and an old `nexus_api` command line has to be removed by hand.
 
 ## Requirements
 
@@ -22,8 +21,9 @@ Rust 1.87 or newer (edition 2024).
 
 ```bash
 cargo build
-NEXUS_API_HOME="$(mktemp -d)" cargo run          # prints the help
-cargo run -- --version                           # prints "nexus-api <VERSION>"
+NEXUS_API_HOME="$(mktemp -d)" cargo run --bin nexus_cli    # prints the help
+cargo run --bin nexus_cli -- -v                             # prints "nexus-cli <VERSION>"
+cargo run --bin nexus_api                                   # serves on 127.0.0.1:47103
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
@@ -34,25 +34,37 @@ it; none of the commands below does. Set `NEXUS_API_HOME` to use another directo
 test and manual run until the program is production-ready. Logs go to stderr as `[YYYY-MM-DD HH:MM:SS.mmm] LEVEL target message`;
 `NO_COLOR` turns colors off and `FORCE_COLOR` forces them on.
 
+## API server
+
+```bash
+nexus_api                       # listens on 127.0.0.1:47103
+nexus_api -b 0.0.0.0:8080       # or --bind, or the NEXUS_API_BIND variable
+curl http://127.0.0.1:47103/api/v1/health
+# {"status":"ok","version":"0.0.5","uptime_seconds":3}
+```
+
+There is no authentication yet, so do not expose it. `Ctrl+C` or SIGTERM stop it. Releases ship it only as
+`nexus_api-<version>-x86_64-unknown-linux-gnu.tar.gz`; the installers do not install it.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `nexus_api` | Prints the help (also `-h`, `--help`, `help`). |
-| `nexus_api -v` | Prints one line, `nexus-api <VERSION>` (also `-V`, `--version`). |
-| `nexus_api -s` | Prints the status of this binary, offline: version, executable path, how it was installed (user prefix, system package, cargo, unknown), target and data home (also `version`). |
-| `nexus_api -u` | Installs the latest release, only when it is newer (also `update`, `upgrade`). |
-| `nexus_api -u -c` | Shows the installed and latest versions and installs nothing (`--check`). Combines with a source flag. |
-| `nexus_api -u -r <tag>` | Installs that release, even when it is older (`--release`). |
-| `nexus_api -u -m` | Builds and installs the latest commit of `main` (`--main`). |
-| `nexus_api -u -b <name>` | Builds and installs the latest commit of that branch (`--branch`). |
+| `nexus_cli` | Prints the help (also `-h`, `--help`, `help`). |
+| `nexus_cli -v` | Prints one line, `nexus-cli <VERSION>` (also `-V`, `--version`). |
+| `nexus_cli -s` | Prints the status of this binary, offline: version, executable path, how it was installed (user prefix, system package, cargo, unknown), target and data home (also `version`). |
+| `nexus_cli -u` | Installs the latest release, only when it is newer (also `update`, `upgrade`). |
+| `nexus_cli -u -c` | Shows the installed and latest versions and installs nothing (`--check`). Combines with a source flag. |
+| `nexus_cli -u -r <tag>` | Installs that release, even when it is older (`--release`). |
+| `nexus_cli -u -m` | Builds and installs the latest commit of `main` (`--main`). |
+| `nexus_cli -u -b <name>` | Builds and installs the latest commit of that branch (`--branch`). |
 
 At most one of `-r`, `-m` and `-b` may be given.
 
 `update` needs no `curl` or `irm` typed by hand: it runs the [installer](#install) from `main` as a
 subprocess (`bash` with `curl` on Linux, Windows PowerShell on Windows) and returns its exit code.
 A binary in `<prefix>/bin` is updated in that prefix; a `.deb` or `.msi` install moves to the default
-user prefix. On Windows the running `.exe` is renamed to `nexus_api.exe.old` first, restored if the
+user prefix. On Windows the running `.exe` is renamed to `nexus_cli.exe.old` first, restored if the
 installer fails and removed by a later `update`. Set `NEXUS_API_INSTALLER` to a local path or a URL
 to run another installer.
 
@@ -66,7 +78,7 @@ install any missing tool (curl or wget, tar, a C toolchain and Rust for source b
 # Linux: latest release
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash
 # a specific release, or the latest commit of a branch (no release needed)
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -r v0.0.1
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -r v0.0.5
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -m
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --feat/mybranch
 ```
@@ -87,7 +99,7 @@ Options, short first: `-r`/`--release <tag>`, `-m`/`--main`, `-b`/`--branch <nam
 prebuilt binary for x86_64 glibc Linux and x86_64 Windows, checked against `SHA256SUMS`; any other
 platform (aarch64, Alpine) and every branch install builds from source with cargo.
 
-**Earlier installs.** Before placing the new binary, both installers find every earlier `nexus_api`
+**Earlier installs.** Before placing the new binary, both installers find every earlier `nexus_cli`
 (this prefix, `/usr/local/bin` from the tarball, the `.deb`, `~/.cargo/bin`, the `.msi`, Program
 Files, anything on `PATH`), log its kind and version, and remove it. Nothing is removed if the
 download or build fails. An `.msi` or `.deb` needs root: the installer uses `sudo` or one UAC prompt.
@@ -124,7 +136,7 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/i
 
 The `VERSION` file is the only source of the version. `build.rs` exports it to the code and
 `Cargo.toml` has no `version`. Packaging tools take it explicitly:
-`cargo deb --deb-version "$(cat VERSION)"`.
+`cargo deb -p nexus-cli --deb-version "$(cat VERSION)"`.
 
 ## Releases
 
