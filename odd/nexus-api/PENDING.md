@@ -3,6 +3,14 @@
 Compiled on 2026-12-24 from the five plans in `odd/nexus-api/` and the state of the repository. Each entry
 names its source. No branch, stash, pull request or issue holds unmerged work.
 
+## Resume here
+- State: `main` is clean; the latest release is v0.0.6. Only `main` and `archive/legacy-main` exist.
+- Next: approve revision 4 of `deploy/2026-12-24_16-48_auto-cd.md` (CD through ntfy), then start at its T1:
+  does `gh attestation verify` work without a login?
+- To confirm in that plan: the host is Linux x86_64 with systemd and has no public port; no Cloudflare.
+- Its S13 (bounded shutdown) is already done (v0.0.6): drop it from that plan's T3.
+- Before any route beyond `health`: authentication (P4). The server listens on every interface.
+
 ## 2. Planned, waiting for approval
 | ID | Work | Source |
 |---|---|---|
