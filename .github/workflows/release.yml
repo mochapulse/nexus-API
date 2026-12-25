@@ -1,11 +1,13 @@
 name: Release
 
+# A pull request packages everything and publishes nothing, so a broken release shows up before the tag.
 on:
   push:
     tags: ["v*"]
+  pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -23,6 +25,10 @@ jobs:
       - id: check
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "version=${version}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
             echo "::error::tag ${GITHUB_REF_NAME} does not match VERSION v${version}"
             exit 1
@@ -46,14 +52,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-deb --locked
       - run: cargo build --release --locked --target x86_64-unknown-linux-gnu
-      - run: cargo deb --no-build --target x86_64-unknown-linux-gnu --deb-version "$VERSION"
-      - name: Package tarball
+      - run: cargo deb -p nexus-cli --no-build --target x86_64-unknown-linux-gnu --deb-version "$VERSION"
+      - name: Package tarballs
         run: |
-          name="nexus_api-${VERSION}-x86_64-unknown-linux-gnu"
-          mkdir -p "dist/${name}"
-          cp target/x86_64-unknown-linux-gnu/release/nexus_api packaging/linux/install.sh VERSION "dist/${name}/"
-          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          built=target/x86_64-unknown-linux-gnu/release
+          cli="nexus_cli-${VERSION}-x86_64-unknown-linux-gnu"
+          api="nexus_api-${VERSION}-x86_64-unknown-linux-gnu"
+          mkdir -p "dist/${cli}" "dist/${api}"
+          cp "$built/nexus_cli" packaging/linux/install.sh VERSION "dist/${cli}/"
+          cp "$built/nexus_api" VERSION "dist/${api}/"
+          tar -C dist -czf "dist/${cli}.tar.gz" "${cli}"
+          tar -C dist -czf "dist/${api}.tar.gz" "${api}"
           cp target/x86_64-unknown-linux-gnu/debian/*.deb dist/
+      - name: List the package contents
+        run: |
+          for f in dist/*.tar.gz; do echo "== $f"; tar -tzf "$f"; done
+          for f in dist/*.deb; do echo "== $f"; dpkg-deb -c "$f"; done
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -72,20 +86,20 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - run: cargo build --release --locked --target x86_64-pc-windows-msvc -p nexus-cli
       # The windows-latest image already carries the WiX Toolset v3.14.1, which cargo-wix needs.
       - run: cargo install cargo-wix --locked
       - name: Build MSI
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          cargo wix --no-build --nocapture --include packaging/windows/nexus_api.wxs --target-bin-dir target/x86_64-pc-windows-msvc/release --install-version "$env:VERSION" --output "dist/nexus_api-$env:VERSION-x86_64.msi"
+          cargo wix --package nexus-cli --no-build --nocapture --include packaging/windows/nexus_cli.wxs --target-bin-dir target/x86_64-pc-windows-msvc/release --install-version "$env:VERSION" --output "dist/nexus_cli-$env:VERSION-x86_64.msi"
       - name: Package zip
         shell: pwsh
         run: |
-          Copy-Item target/x86_64-pc-windows-msvc/release/nexus_api.exe dist/
-          Compress-Archive -Path dist/nexus_api.exe, VERSION -DestinationPath "dist/nexus_api-$env:VERSION-x86_64-pc-windows-msvc.zip"
-          Remove-Item dist/nexus_api.exe
+          Copy-Item target/x86_64-pc-windows-msvc/release/nexus_cli.exe dist/
+          Compress-Archive -Path dist/nexus_cli.exe, VERSION -DestinationPath "dist/nexus_cli-$env:VERSION-x86_64-pc-windows-msvc.zip"
+          Remove-Item dist/nexus_cli.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -95,7 +109,10 @@ jobs:
 
   publish:
     needs: [verify, linux, windows]
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    nexus_api installer for Windows. Nothing is cloned.
+    nexus_cli installer for Windows. Nothing is cloned.
 .DESCRIPTION
     Installs the latest GitHub Release by default. -Main or -Branch build the latest commit of a
     branch with no release needed; -Release picks a tag.
@@ -26,7 +26,7 @@
 .PARAMETER Branch
     Build the latest commit of this branch, for example feat/mybranch.
 .PARAMETER Prefix
-    Install under <Prefix>\bin. Default: %LOCALAPPDATA%\nexus_api.
+    Install under <Prefix>\bin. Default: %LOCALAPPDATA%\nexus_cli.
 .PARAMETER Update
     Install the latest release only when it is newer than what is installed.
 .PARAMETER Check
@@ -63,8 +63,8 @@ $nexusApiInstall = {
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 
     $RepoSlug = if ($env:NEXUS_API_REPO) { $env:NEXUS_API_REPO } else { 'mochapulse/nexus-API' }
-    $Program = 'nexus_api'
-    $LogName = 'nexus_api.install'
+    $Program = 'nexus_cli'
+    $LogName = 'nexus_cli.install'
     $MinRust = [version]'1.87'
     $State = @{ Work = $null; Winget = $false; Dl = $null }
 
@@ -108,7 +108,7 @@ $nexusApiInstall = {
         if ($Options.Release) { $ref = $Options.Release }
         elseif ($env:NEXUS_API_RELEASE) { $ref = $env:NEXUS_API_RELEASE }
     }
-    $prefix = if ($Options.Prefix) { $Options.Prefix } elseif ($env:NEXUS_API_PREFIX) { $env:NEXUS_API_PREFIX } else { Join-Path $env:LOCALAPPDATA 'nexus_api' }
+    $prefix = if ($Options.Prefix) { $Options.Prefix } elseif ($env:NEXUS_API_PREFIX) { $env:NEXUS_API_PREFIX } else { Join-Path $env:LOCALAPPDATA 'nexus_cli' }
     $binDir = Join-Path $prefix 'bin'
     $exePath = Join-Path $binDir "$Program.exe"
     $doUpdate = $Options.Update -or ($env:NEXUS_API_UPDATE -eq '1')
@@ -242,6 +242,18 @@ $nexusApiInstall = {
 
     # ── Resolve, download, install ─────────────────────────────────────
     # The /releases/latest redirect needs no API call, so it is not subject to the API rate limit.
+    # Releases older than this use the previous program names; there is no support for them.
+    $MinRelease = [version]'0.0.5'
+
+    function Get-TargetTag {
+        $tag = if ($ref) { $ref } else { Get-LatestReleaseTag }
+        $version = $null
+        if ([version]::TryParse($tag.TrimStart('v'), [ref]$version) -and $version -lt $MinRelease) {
+            Stop-Install "release $tag is not supported: use v$MinRelease or newer"
+        }
+        return $tag
+    }
+
     function Get-LatestReleaseTag {
         $tag = ''
         try {
@@ -279,7 +291,7 @@ $nexusApiInstall = {
     }
 
     # ── Earlier installs ───────────────────────────────────────────────
-    $BinName = 'nexus-api'   # what --version prints, and the .msi product name
+    $BinName = 'nexus-cli'   # what --version prints, and the .msi product name
 
     function Test-Admin {
         ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -298,11 +310,11 @@ $nexusApiInstall = {
     # Find-Installs returns objects with Kind (file, cargo, msi), Path, Version and Code (msi only).
     # The file at the target comes first, the .msi last.
     function Find-Installs {
-        $msiDir = Join-Path $env:ProgramFiles 'nexus-api'
+        $msiDir = Join-Path $env:ProgramFiles 'nexus-cli'
         $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
                 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
         $msi = @(Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $BinName })
-        $cands = @($exePath, (Join-Path $msiDir 'bin\nexus_api.exe'), (Join-Path $env:USERPROFILE '.cargo\bin\nexus_api.exe'))
+        $cands = @($exePath, (Join-Path $msiDir 'bin\nexus_cli.exe'), (Join-Path $env:USERPROFILE '.cargo\bin\nexus_cli.exe'))
         $cands += @(Get-Command $Program -All -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
         $seen = @{}
         $found = @()
@@ -409,7 +421,7 @@ $nexusApiInstall = {
         Write-InfoLog "Building $Program (cargo build --release); this takes a few minutes"
         Push-Location $root.FullName
         try {
-            & cargo build --release --locked
+            & cargo build --release --locked --bin $Program
             if ($LASTEXITCODE -ne 0) { Stop-Install "cargo build failed (exit $LASTEXITCODE)" }
         } finally { Pop-Location }
         Install-Binary (Join-Path $root.FullName "target\release\$Program.exe")
@@ -442,7 +454,7 @@ $nexusApiInstall = {
         $tag = $null
         if ($doUpdate) {
             if ($mode -ne 'release') { Stop-Install '-Update works with releases; to rebuild a branch run again with -Main or -Branch <name>' }
-            $tag = if ($ref) { $ref } else { Get-LatestReleaseTag }
+            $tag = Get-TargetTag
             $want = $tag.TrimStart('v')
             $all = @(Find-Installs)
             $cur = if ($all.Count) { $all[0].Version } else { '' }
@@ -456,7 +468,7 @@ $nexusApiInstall = {
             }
         }
         if ($mode -eq 'release') {
-            if (-not $tag) { $tag = if ($ref) { $ref } else { Get-LatestReleaseTag } }
+            if (-not $tag) { $tag = Get-TargetTag }
             Write-InfoLog "Installing release $tag on Windows ($env:PROCESSOR_ARCHITECTURE)"
             if (Test-ReleaseAssetSupported) { Install-ReleaseAsset $tag }
             else {
@@ -483,7 +495,7 @@ $nexusApiInstall = {
             $latest = Get-BranchVersion $ref
         } else {
             $label = if ($ref) { "release $ref" } else { 'latest release' }
-            $tag = if ($ref) { $ref } else { Get-LatestReleaseTag }
+            $tag = Get-TargetTag
             $latest = $tag.TrimStart('v')
         }
         $all = @(Find-Installs)
@@ -516,7 +528,7 @@ $nexusApiInstall = {
         Invoke-Check
         return
     }
-    $State.Work = Join-Path ([IO.Path]::GetTempPath()) ("nexus_api_install_" + [guid]::NewGuid().ToString('N'))
+    $State.Work = Join-Path ([IO.Path]::GetTempPath()) ("nexus_cli_install_" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $State.Work | Out-Null
     try {
         Write-DebugLog "mode=$mode ref=$(if ($ref) { $ref } else { 'latest' }) prefix=$prefix"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nexus_api installer for Linux (and macOS source builds). Nothing is cloned.
+# nexus_cli installer for Linux (and macOS source builds). Nothing is cloned.
 #
 #   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -m
@@ -8,17 +8,17 @@
 # Run it with --help for every option.
 
 # Parsed by any POSIX shell, so a wrong interpreter gets a clear message instead of a syntax error.
-[ -n "${BASH_VERSION:-}" ] || { echo "nexus_api install: run this script with bash" >&2; exit 1; }
+[ -n "${BASH_VERSION:-}" ] || { echo "nexus_cli install: run this script with bash" >&2; exit 1; }
 
 set -euo pipefail
 
 REPO_SLUG="${NEXUS_API_REPO:-mochapulse/nexus-API}"
-PROGRAM="nexus_api"
-BIN_NAME="nexus-api"   # what --version prints and the .deb package name
-LOG_NAME="nexus_api.install"
+PROGRAM="nexus_cli"
+BIN_NAME="nexus-cli"   # what --version prints and the .deb package name
+LOG_NAME="nexus_cli.install"
 MIN_RUST="1.87"
-SENTINEL_BEGIN="# >>> nexus_api >>>"
-SENTINEL_END="# <<< nexus_api <<<"
+SENTINEL_BEGIN="# >>> nexus_cli >>>"
+SENTINEL_END="# <<< nexus_cli <<<"
 
 # ── Logger (drbe-stack format) ─────────────────────────────────────────
 # [YYYY-MM-DD HH:MM:SS.mmm] LEVEL name.func message   on stderr.
@@ -292,6 +292,15 @@ ensure_rust() {
 
 # ── Resolve and download ───────────────────────────────────────────────
 # The /releases/latest redirect needs no API call, so it is not subject to the API rate limit.
+# Releases older than this use the previous program names; there is no support for them.
+MIN_RELEASE="0.0.5"
+
+require_supported() {
+    local version="${1#v}"
+    [ "$(printf '%s\n%s\n' "$MIN_RELEASE" "$version" | sort -V | head -n 1)" = "$MIN_RELEASE" ] \
+        || die "release ${1} is not supported: use v${MIN_RELEASE} or newer"
+}
+
 latest_release_tag() {
     local url="https://github.com/${REPO_SLUG}/releases/latest" final="" tag="" body=""
     if command -v curl >/dev/null 2>&1; then
@@ -327,8 +336,8 @@ run_root() {
 
 resolve_path() { readlink -f "$1" 2>/dev/null || printf '%s' "$1"; }
 
-# find_installs   prints "<kind>|<real path>|<version>" for every distinct nexus-api binary found.
-# kind: deb (owned by the nexus-api package), cargo (~/.cargo/bin) or file. The target comes first.
+# find_installs   prints "<kind>|<real path>|<version>" for every distinct nexus-cli binary found.
+# kind: deb (owned by the nexus-cli package), cargo (~/.cargo/bin) or file. The target comes first.
 find_installs() {
     local cands=() p real kind ver seen=$'\n' out owner
     cands+=("${PREFIX}/bin/${PROGRAM}" "${HOME}/.local/bin/${PROGRAM}" "/usr/local/bin/${PROGRAM}"
@@ -428,7 +437,7 @@ build_from_archive() {
     src="$(find "${WORK}/src" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
     [ -f "${src}/Cargo.toml" ] || die "${label} has no Cargo.toml: it is not the Rust version of the project"
     log_info "Building ${PROGRAM} (cargo build --release); this takes a few minutes"
-    (cd "$src" && cargo build --release --locked </dev/null)
+    (cd "$src" && cargo build --release --locked --bin "$PROGRAM" </dev/null)
     install_binary "${src}/target/release/${PROGRAM}"
 }
 
@@ -506,6 +515,7 @@ do_check() {
         label="latest release"
         [ -z "$REF" ] || label="release ${REF}"
         tag="${REF:-$(latest_release_tag)}"
+        require_supported "$tag"
         latest="${tag#v}"
     fi
     cur="$(installed_version)"
@@ -529,6 +539,7 @@ do_install() {
     if [ "$ACTION" = "update" ]; then
         [ "$MODE" = "release" ] || die "--update works with releases; to rebuild a branch run again with --main or --branch <name>"
         tag="${REF:-$(latest_release_tag)}"
+        require_supported "$tag"
         local cur newest
         cur="$(installed_version)"
         if [ -z "$cur" ]; then
@@ -549,6 +560,7 @@ do_install() {
     fi
     if [ "$MODE" = "release" ]; then
         tag="${REF:-$(latest_release_tag)}"
+        require_supported "$tag"
         log_info "Installing release ${tag} on ${DISTRO} (${ARCH})"
         if release_asset_supported; then
             install_release_asset "$tag"
