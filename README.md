@@ -78,7 +78,7 @@ install any missing tool (curl or wget, tar, a C toolchain and Rust for source b
 # Linux: latest release
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash
 # a specific release, or the latest commit of a branch (no release needed)
-curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -r v0.0.1
+curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -r v0.0.5
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- -m
 curl -fsSL https://raw.githubusercontent.com/mochapulse/nexus-API/main/install/install.sh | bash -s -- --feat/mybranch
 ```

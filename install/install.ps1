@@ -20,7 +20,7 @@
         NEXUS_API_BRANCH, NEXUS_API_RELEASE, NEXUS_API_PREFIX, NEXUS_API_UPDATE=1, NEXUS_API_CHECK=1,
         NEXUS_API_UNINSTALL=1, NEXUS_API_REPO (owner/name), GITHUB_TOKEN (API rate limits)
 .PARAMETER Release
-    Install this release tag, for example v0.0.1.
+    Install this release tag, for example v0.0.5.
 .PARAMETER Main
     Build the latest commit of main.
 .PARAMETER Branch

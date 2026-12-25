@@ -72,7 +72,7 @@ usage() {
 Usage: install.sh [option]
 
 Source (default: the latest GitHub Release):
-  -r, --release <tag>  install that release, for example v0.0.1
+  -r, --release <tag>  install that release, for example v0.0.5
   -m, --main           build the latest commit of main (no release needed)
   --<type>/<name>      build the latest commit of that branch, for example --feat/mybranch
   -b, --branch <name>  same, for any branch name
@@ -103,7 +103,7 @@ parse_args() {
                 MODE="branch"; REF="$2"; shift ;;
             --branch=*) MODE="branch"; REF="${1#--branch=}" ;;
             -r|--release)
-                [ $# -ge 2 ] || die "--release needs a tag, for example v0.0.1"
+                [ $# -ge 2 ] || die "--release needs a tag, for example v0.0.5"
                 MODE="release"; REF="$2"; shift ;;
             --release=*) MODE="release"; REF="${1#--release=}" ;;
             -p|--prefix)
