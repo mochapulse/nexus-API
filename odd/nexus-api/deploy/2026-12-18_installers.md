@@ -148,5 +148,3 @@ Plan closed. Merged: PR #8 (`feat/install-scripts`, installers, `packaging/` lay
 - Open items: add the shell and PowerShell logger to the drbe-stack skill; add `description` and `authors`
   to the skill's `Cargo.toml` asset; upstream the skill changes to the template repo; decide whether
   `odd/` is committed.
-- L5 (2026-12-24, verbatim): "0.0.0.0 para la API"
-- Revision 4: the API listens on every interface.
