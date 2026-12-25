@@ -4,6 +4,9 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     process::{Child, Command, Stdio},
+};
+#[cfg(unix)]
+use std::{
     thread,
     time::{Duration, Instant},
 };

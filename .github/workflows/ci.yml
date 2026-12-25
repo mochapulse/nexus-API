@@ -56,7 +56,9 @@ jobs:
           test ! -e "$RUNNER_TEMP/old"
       - name: A release that does not exist is refused by the check
         run: |
-          if ./install/install.sh -c -r v9.9.9 -p "$RUNNER_TEMP/none" 2>&1 | tee "$RUNNER_TEMP/none.log"; then exit 1; fi
+          # No pipe here: the step runs without pipefail, so `| tee` would hide the installer's status.
+          if ./install/install.sh -c -r v9.9.9 -p "$RUNNER_TEMP/none" >"$RUNNER_TEMP/none.log" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/none.log"
           grep -q "release v9.9.9 does not exist" "$RUNNER_TEMP/none.log"
           test ! -e "$RUNNER_TEMP/none"
       - name: Latest commit of this branch (source build)
