@@ -5,6 +5,11 @@ use std::{
     net::{TcpListener, TcpStream},
     process::{Child, Command, Stdio},
 };
+#[cfg(unix)]
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 fn nexus_api() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_nexus_api"));
@@ -150,6 +155,39 @@ fn help_lists_the_short_forms_first_and_the_default_address() {
     }
 }
 
+/// Sends `signal` to the server, as `kill` spells it.
+#[cfg(unix)]
+fn send(server: &Server, signal: &str) {
+    let sent = Command::new("kill")
+        .args([signal, &server.child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+}
+
+/// The exit code of the server, which must end before `limit`.
+#[cfg(unix)]
+fn exit_code_within(server: &mut Server, limit: Duration) -> Option<i32> {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = server.child.try_wait().unwrap() {
+            return status.code();
+        }
+        assert!(start.elapsed() < limit, "still running after {limit:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A connection that has sent only the start of a request, already accepted by the server.
+#[cfg(unix)]
+fn unfinished_request(server: &Server) -> TcpStream {
+    let mut stream = TcpStream::connect(&server.address).unwrap();
+    write!(stream, "GET /api/v1/health HTTP/1.1\r\nHost: test\r\n").unwrap();
+    // Connections are accepted in order: answering a later one proves this one was.
+    server.get("/api/v1/health");
+    stream
+}
+
 #[cfg(unix)]
 #[test]
 fn a_stop_signal_ends_it_with_success() {
@@ -157,11 +195,41 @@ fn a_stop_signal_ends_it_with_success() {
         let mut server = Server::start(local());
         // Answering proves that the signal handlers are installed.
         server.get("/api/v1/health");
-        let sent = Command::new("kill")
-            .args([signal, &server.child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(sent.success());
-        assert_eq!(server.child.wait().unwrap().code(), Some(0), "{signal}");
+        send(&server, signal);
+        // At once: well before the time given to unfinished requests.
+        let code = exit_code_within(&mut server, Duration::from_secs(3));
+        assert_eq!(code, Some(0), "{signal}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unfinished_request_does_not_keep_it_running() {
+    for signal in ["-TERM", "-INT"] {
+        let mut server = Server::start(local());
+        let _client = unfinished_request(&server);
+        send(&server, signal);
+        let code = exit_code_within(&mut server, Duration::from_secs(6));
+        assert_eq!(code, Some(0), "{signal}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_request_finished_after_the_stop_signal_is_answered() {
+    let mut server = Server::start(local());
+    let mut client = unfinished_request(&server);
+    send(&server, "-TERM");
+    // New connections are refused once the server has started to stop.
+    let sent = Instant::now();
+    while TcpStream::connect(&server.address).is_ok() {
+        assert!(sent.elapsed() < Duration::from_secs(3), "still accepting");
+        thread::sleep(Duration::from_millis(20));
+    }
+    write!(client, "Connection: close\r\n\r\n").unwrap();
+    let mut response = String::new();
+    client.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    let code = exit_code_within(&mut server, Duration::from_secs(3));
+    assert_eq!(code, Some(0));
 }
