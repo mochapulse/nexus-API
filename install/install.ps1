@@ -31,7 +31,8 @@
     Install the latest release only when it is newer than what is installed.
 .PARAMETER Check
     Show the installed and latest versions and change nothing: no installs, no removals, no UAC.
-    Combines with -Prefix, -Release, -Main and -Branch, not with -Uninstall. Piped:
+    Combines with -Prefix, -Release, -Main and -Branch, not with -Uninstall. Fails when the -Release
+    tag does not exist. Piped:
     $env:NEXUS_API_CHECK = '1'
 .PARAMETER Uninstall
     Remove every install found (this prefix, the .msi, Program Files, ~\.cargo, PATH) and the PATH
@@ -273,6 +274,32 @@ $nexusApiInstall = {
         return $tag
     }
 
+    # Status of a HEAD request after redirects, 0 when there is no answer. Writes no file.
+    function Get-HttpStatus([string]$Url, [hashtable]$Headers = @{}) {
+        Write-DebugLog "HEAD $Url"
+        try { return [int](Invoke-WebRequest -UseBasicParsing -Method Head -Uri $Url -Headers $Headers).StatusCode }
+        catch {
+            if ($_.Exception.Response) { return [int]$_.Exception.Response.StatusCode }
+            return 0
+        }
+    }
+
+    # Fails unless the release exists. Its SHA256SUMS answers without the API and its rate limit; the
+    # API is asked only when that fails.
+    function Assert-Release([string]$Tag) {
+        $missing = "release $Tag does not exist in $RepoSlug"
+        if ($Tag.Contains('..')) { Stop-Install $missing }
+        $path = [uri]::EscapeDataString($Tag).Replace('%2F', '/')
+        $page = Get-HttpStatus "https://github.com/$RepoSlug/releases/download/$path/SHA256SUMS"
+        if ($page -eq 200) { return }
+        $headers = @{}
+        if ($env:GITHUB_TOKEN) { $headers['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
+        $api = Get-HttpStatus "https://api.github.com/repos/$RepoSlug/releases/tags/$path" $headers
+        if ($api -eq 200) { return }
+        if ($page -eq 404 -or $api -eq 404) { Stop-Install $missing }
+        Stop-Install "cannot check that release $Tag exists in $RepoSlug (HTTP $page); check the network"
+    }
+
     function Get-BranchCommit([string]$Name) {
         try {
             $out = Join-Path $State.Work 'commit.txt'
@@ -496,6 +523,7 @@ $nexusApiInstall = {
         } else {
             $label = if ($ref) { "release $ref" } else { 'latest release' }
             $tag = Get-TargetTag
+            if ($ref) { Assert-Release $tag }
             $latest = $tag.TrimStart('v')
         }
         $all = @(Find-Installs)

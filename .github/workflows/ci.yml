@@ -54,6 +54,11 @@ jobs:
           if ./install/install.sh -r v0.0.4 -p "$RUNNER_TEMP/old" 2>&1 | tee "$RUNNER_TEMP/old.log"; then :; fi
           grep -q "release v0.0.4 is not supported" "$RUNNER_TEMP/old.log"
           test ! -e "$RUNNER_TEMP/old"
+      - name: A release that does not exist is refused by the check
+        run: |
+          if ./install/install.sh -c -r v9.9.9 -p "$RUNNER_TEMP/none" 2>&1 | tee "$RUNNER_TEMP/none.log"; then exit 1; fi
+          grep -q "release v9.9.9 does not exist" "$RUNNER_TEMP/none.log"
+          test ! -e "$RUNNER_TEMP/none"
       - name: Latest commit of this branch (source build)
         run: |
           ./install/install.sh -b "$BRANCH" -p "$RUNNER_TEMP/branch"
@@ -116,6 +121,15 @@ jobs:
           ./install/install.ps1 -r v0.0.4 -p "$env:RUNNER_TEMP\old"
           if ($LASTEXITCODE -eq 0) { throw 'an old release must be refused' }
           if (Test-Path "$env:RUNNER_TEMP\old") { throw 'something was installed' }
+          exit 0
+      - name: A release that does not exist is refused by the check (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $log = powershell -NoProfile -ExecutionPolicy Bypass -File install/install.ps1 -c -r v9.9.9 -p "$env:RUNNER_TEMP\none" | Out-String
+          Write-Host $log
+          if ($LASTEXITCODE -eq 0) { throw 'a missing release must be refused' }
+          if ($log -notmatch 'release v9\.9\.9 does not exist') { throw 'unclear error' }
+          if (Test-Path "$env:RUNNER_TEMP\none") { throw 'something was installed' }
           exit 0
       - name: Latest commit of this branch (PowerShell 7, source build)
         shell: pwsh
@@ -213,6 +227,7 @@ jobs:
           NEXUS_API_INSTALLER="$INSTALLER_BASE_URL/install.sh" "$exe" -u -c -b "$BRANCH" 2>&1 | tee "$log"
           grep -q "(branch $BRANCH)" "$log"
           if "$exe" -u -r v0.0.4; then exit 1; fi
+          if "$exe" -u -c -r v9.9.9; then exit 1; fi
           cmp "$built" "$exe"
 
           "$exe" -u -b "$BRANCH"
@@ -255,6 +270,8 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw 'an old release must be refused' }
           if ((Get-FileHash $exe).Hash -ne $hash) { throw 'the binary was not restored' }
           if (Test-Path "$exe.old") { throw '.old was left after a failed update' }
+          & $exe -u -c -r v9.9.9
+          if ($LASTEXITCODE -eq 0) { throw 'a missing release must be refused' }
 
           Invoke-Exe -u -b $env:BRANCH | Out-Null
           if ((& $exe -v) -ne $env:WANT) { throw 'not replaced' }
