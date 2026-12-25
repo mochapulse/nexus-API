@@ -77,15 +77,18 @@ fn install_kind(exe: &Path, dirs: &InstallDirs) -> InstallKind {
     let Some(parent) = exe.parent() else {
         return InstallKind::Unknown;
     };
-    let fold = |p: &Path| {
+    // Both sides are resolved, so a directory reached through a symlink still matches. Resolving both
+    // also keeps them comparable on Windows, where `canonicalize` returns `\\?\` paths.
+    let comparable = |p: &Path| {
+        let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         if dirs.ignore_case {
             PathBuf::from(p.to_string_lossy().to_lowercase())
         } else {
-            p.to_path_buf()
+            p
         }
     };
-    let parent = fold(parent);
-    let holds = |dir: &PathBuf| fold(dir) == parent;
+    let parent = comparable(parent);
+    let holds = |dir: &PathBuf| comparable(dir) == parent;
 
     if dirs.cargo.iter().any(holds) {
         InstallKind::Cargo
@@ -122,18 +125,25 @@ fn current_target() -> String {
     target_triple(env::consts::ARCH, env::consts::OS, abi)
 }
 
-/// Variables are resolved through symlinks on Unix, as the executable path already is.
-fn resolved_var(name: &str) -> Option<OsString> {
-    let value = env::var_os(name)?;
-    // Not on Windows, where `canonicalize` returns `\\?\` paths that the executable path lacks.
-    let real = cfg!(unix).then(|| Path::new(&value).canonicalize().ok());
-    Some(real.flatten().map_or(value, PathBuf::into_os_string))
+/// The value of `name`; an unset `HOME` is the home of the account, as for the data home.
+fn install_var(
+    name: &str,
+    var: impl Fn(&str) -> Option<OsString>,
+    account_home: impl Fn() -> Option<PathBuf>,
+) -> Option<OsString> {
+    var(name).or_else(|| {
+        (name == "HOME")
+            .then(account_home)
+            .flatten()
+            .map(PathBuf::into_os_string)
+    })
 }
 
 fn report() -> String {
     let exe = env::current_exe();
     let kind = exe.as_ref().map_or(InstallKind::Unknown, |exe| {
-        install_kind(exe, &install_dirs(cfg!(windows), resolved_var))
+        let var = |name: &str| install_var(name, |n| env::var_os(n), env::home_dir);
+        install_kind(exe, &install_dirs(cfg!(windows), var))
     });
     let exe = exe.map_or_else(|_| "unknown".to_owned(), |p| p.display().to_string());
     format!(
@@ -235,6 +245,22 @@ mod tests {
         for exe in [exe_in(&[".local", "bin"]), PathBuf::from("/")] {
             assert_eq!(install_kind(&exe, &dirs), InstallKind::Unknown, "{exe:?}");
         }
+    }
+
+    #[test]
+    fn an_unset_home_is_the_home_of_the_account() {
+        let account = || Some(path(&["/", "u"]));
+        let unset = |name: &str| install_var(name, |_| None, account);
+        let dirs = install_dirs(false, unset);
+        let kind = |parent: &[&str]| install_kind(&exe_in(parent), &dirs);
+        assert_eq!(kind(&["/", "u", ".local", "bin"]), InstallKind::UserPrefix);
+        assert_eq!(kind(&["/", "u", ".cargo", "bin"]), InstallKind::Cargo);
+        // Only `HOME` falls back, and only when it is unset.
+        assert_eq!(unset("CARGO_HOME"), None);
+        assert_eq!(
+            install_var("HOME", |_| Some("/h".into()), account),
+            Some("/h".into())
+        );
     }
 
     #[test]

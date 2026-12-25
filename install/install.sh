@@ -81,7 +81,8 @@ Other options:
   -p, --prefix <dir>   install under <dir>/bin (default: ~/.local)
   -u, --update         install the latest release only when it is newer than what is installed
   -c, --check          show the installed and latest versions and change nothing; combines with
-                       --prefix and a source option (cannot be combined with --uninstall)
+                       --prefix and a source option (cannot be combined with --uninstall); fails
+                       when the --release tag does not exist
   -x, --uninstall      remove every install found and the PATH entry (data in ~/.nexus_api is kept)
   -v, --verbose        show debug messages
   -h, --help           show this help
@@ -319,6 +320,40 @@ latest_release_tag() {
     printf '%s' "$tag"
 }
 
+# http_status <url> [curl or wget header option]...   status of a HEAD request after redirects; 000 or
+# nothing when there is no answer. Writes no file.
+http_status() {
+    local url="$1"
+    shift
+    if command -v curl >/dev/null 2>&1; then
+        curl -sIL -g -o /dev/null -w '%{http_code}' "$@" "$url" 2>/dev/null || true
+    else
+        # GNU wget would save ~/.wget-hsts; busybox wget has neither that file nor the option.
+        if wget --no-hsts --version >/dev/null 2>&1; then set -- --no-hsts "$@"; fi
+        wget -S --spider "$@" "$url" 2>&1 | sed -n -E 's/^ *HTTP\/[0-9.]+ ([0-9]{3}).*/\1/p' | tail -n 1 || true
+    fi
+}
+
+# require_release <tag>   fail unless the release exists. Its SHA256SUMS answers without the API and its
+# rate limit; the API is asked only when that fails.
+require_release() {
+    local tag="$1" path page api auth=()
+    local missing="release ${1} does not exist in ${REPO_SLUG}"
+    case "$tag" in *..*) die "$missing" ;; esac
+    path="${tag//\%/%25}"; path="${path//\#/%23}"; path="${path//\?/%3F}"; path="${path// /%20}"
+    page="$(http_status "https://github.com/${REPO_SLUG}/releases/download/${path}/SHA256SUMS")"
+    [ "$page" != "200" ] || return 0
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+        if command -v curl >/dev/null 2>&1; then auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+        else auth=(--header="Authorization: Bearer ${GITHUB_TOKEN}")
+        fi
+    fi
+    api="$(http_status "https://api.github.com/repos/${REPO_SLUG}/releases/tags/${path}" ${auth[@]+"${auth[@]}"})"
+    [ "$api" != "200" ] || return 0
+    if [ "$page" = "404" ] || [ "$api" = "404" ]; then die "$missing"; fi
+    die "cannot check that release ${tag} exists in ${REPO_SLUG} (HTTP ${page:-000}); check the network"
+}
+
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
     else shasum -a 256 "$1" | cut -d' ' -f1
@@ -516,6 +551,7 @@ do_check() {
         [ -z "$REF" ] || label="release ${REF}"
         tag="${REF:-$(latest_release_tag)}"
         require_supported "$tag"
+        [ -z "$REF" ] || require_release "$tag"
         latest="${tag#v}"
     fi
     cur="$(installed_version)"
