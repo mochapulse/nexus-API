@@ -44,7 +44,8 @@ curl http://127.0.0.1:47103/api/v1/health
 ```
 
 There is no authentication yet: anyone who can reach the port can call it, so keep it off untrusted
-networks (`-b 127.0.0.1:47103` limits it to this machine). `Ctrl+C` or SIGTERM stop it. Releases ship it only as
+networks (`-b 127.0.0.1:47103` limits it to this machine). `Ctrl+C` or SIGTERM stop it: requests still open
+get 5 seconds to finish, then their connections are dropped. Releases ship it only as
 `nexus_api-<version>-x86_64-unknown-linux-gnu.tar.gz`; the installers do not install it.
 
 ## Commands
