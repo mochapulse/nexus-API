@@ -24,7 +24,7 @@ struct Cli {
         long,
         env = "NEXUS_API_BIND",
         value_name = "IP:PORT",
-        default_value = "127.0.0.1:47103"
+        default_value = "0.0.0.0:47103"
     )]
     bind: SocketAddr,
 

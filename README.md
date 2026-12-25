@@ -23,7 +23,7 @@ Rust 1.87 or newer (edition 2024).
 cargo build
 NEXUS_API_HOME="$(mktemp -d)" cargo run --bin nexus_cli    # prints the help
 cargo run --bin nexus_cli -- -v                             # prints "nexus-cli <VERSION>"
-cargo run --bin nexus_api                                   # serves on 127.0.0.1:47103
+cargo run --bin nexus_api                                   # serves on port 47103, all interfaces
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
@@ -37,13 +37,14 @@ test and manual run until the program is production-ready. Logs go to stderr as 
 ## API server
 
 ```bash
-nexus_api                       # listens on 127.0.0.1:47103
+nexus_api                       # listens on 0.0.0.0:47103, every interface
 nexus_api -b 0.0.0.0:8080       # or --bind, or the NEXUS_API_BIND variable
 curl http://127.0.0.1:47103/api/v1/health
 # {"status":"ok","version":"0.0.5","uptime_seconds":3}
 ```
 
-There is no authentication yet, so do not expose it. `Ctrl+C` or SIGTERM stop it. Releases ship it only as
+There is no authentication yet: anyone who can reach the port can call it, so keep it off untrusted
+networks (`-b 127.0.0.1:47103` limits it to this machine). `Ctrl+C` or SIGTERM stop it. Releases ship it only as
 `nexus_api-<version>-x86_64-unknown-linux-gnu.tar.gz`; the installers do not install it.
 
 ## Commands

@@ -142,7 +142,7 @@ fn help_lists_the_short_forms_first_and_the_default_address() {
     let help = String::from_utf8(out.stdout).unwrap();
     for text in [
         "-b, --bind <IP:PORT>",
-        "127.0.0.1:47103",
+        "0.0.0.0:47103",
         "-v, --version",
         "-h, --help",
     ] {
