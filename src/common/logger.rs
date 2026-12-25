@@ -7,7 +7,7 @@
 //! ```ignore
 //! use tracing::info;
 //!
-//! config::logger::init();
+//! common::logger::init();
 //! info!("started");
 //! ```
 //!

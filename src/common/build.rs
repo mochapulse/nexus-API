@@ -4,7 +4,7 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let version_file = manifest_dir.join("VERSION");
+    let version_file = manifest_dir.join("../../VERSION");
     println!("cargo:rerun-if-changed={}", version_file.display());
 
     let raw = fs::read_to_string(&version_file)

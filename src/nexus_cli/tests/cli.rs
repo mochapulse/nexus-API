@@ -3,7 +3,7 @@
 use std::{fs, path::Path, process::Command};
 
 fn run(args: &[&str], home: &Path, extra_env: &[(&str, &str)]) -> std::process::Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_nexus_api"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_nexus_cli"));
     cmd.args(args)
         .env("NEXUS_API_HOME", home)
         .env_remove("FORCE_COLOR")
@@ -15,7 +15,7 @@ fn run(args: &[&str], home: &Path, extra_env: &[(&str, &str)]) -> std::process::
 }
 
 fn version_file() -> String {
-    fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/VERSION"))
+    fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../VERSION"))
         .unwrap()
         .trim()
         .to_owned()
@@ -29,7 +29,7 @@ fn version_flag_prints_the_version_file_and_creates_nothing() {
     assert!(out.status.success());
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        format!("nexus-api {}\n", version_file())
+        format!("nexus-cli {}\n", version_file())
     );
     assert_eq!(out.stderr, Vec::<u8>::new());
     assert!(!home.exists(), "--version must not create the home");
@@ -38,7 +38,7 @@ fn version_flag_prints_the_version_file_and_creates_nothing() {
 /// Runs the binary inside an empty directory and checks that it left nothing behind.
 fn run_clean(args: &[&str]) -> std::process::Output {
     let tmp = tempfile::tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_nexus_api"))
+    let out = Command::new(env!("CARGO_BIN_EXE_nexus_cli"))
         .args(args)
         .current_dir(tmp.path())
         .env("NEXUS_API_HOME", tmp.path().join("home"))
@@ -61,7 +61,7 @@ fn every_version_flag_prints_one_line_and_creates_nothing() {
         assert_eq!(out.status.code(), Some(0), "{flag}");
         assert_eq!(
             String::from_utf8(out.stdout).unwrap(),
-            format!("nexus-api {}\n", version_file()),
+            format!("nexus-cli {}\n", version_file()),
             "{flag}"
         );
         assert_eq!(out.stderr, Vec::<u8>::new(), "{flag}");
@@ -69,9 +69,9 @@ fn every_version_flag_prints_one_line_and_creates_nothing() {
 }
 
 const HELP: &str = "\
-Nexus API
+Nexus API command line
 
-Usage: nexus_api [COMMAND]
+Usage: nexus_cli [COMMAND]
 
 Commands:
   -s, version  Show the status of this binary
@@ -115,10 +115,10 @@ fn invalid_command_lines_exit_with_a_usage_error() {
 fn every_short_form_is_accepted() {
     for args in [&["-s", "-h"][..], &["help", "version"]] {
         let help = String::from_utf8(run_clean(args).stdout).unwrap();
-        assert!(help.contains("Usage: nexus_api -s\n"), "{help}");
+        assert!(help.contains("Usage: nexus_cli -s\n"), "{help}");
     }
     let help = String::from_utf8(run_clean(&["-u", "-h"]).stdout).unwrap();
-    assert!(help.contains("Usage: nexus_api -u [OPTIONS]"), "{help}");
+    assert!(help.contains("Usage: nexus_cli -u [OPTIONS]"), "{help}");
     for args in [
         &["-s"][..],
         &["-u", "--help"],

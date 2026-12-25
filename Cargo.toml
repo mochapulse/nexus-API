@@ -1,36 +1,26 @@
-[package]
-name = "nexus-api"
-# No `version` here: the repository's VERSION file is the only source. build.rs reads it and the
-# code uses env!("PROGRAM_VERSION"). Tools that need a package version take it from VERSION
+[workspace]
+resolver = "3"
+members = ["src/common", "src/nexus_cli", "src/nexus_api"]
+
+[workspace.package]
+# No `version` here: the repository's VERSION file is the only source. src/common/build.rs reads it
+# and the code uses `common::VERSION`. Tools that need a package version take it from VERSION
 # (cargo deb --deb-version, cargo wix --install-version).
 edition = "2024"
 rust-version = "1.87"          # env::home_dir is undeprecated from 1.87
 publish = false
-description = "Nexus API"
 authors = ["mochapulse"]
-build = "build.rs"
 
-[[bin]]
-name = "nexus_api"          # one [[bin]] per subsystem
-path = "src/main.rs"
-
-[dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-chrono-tz = "0.10"
-clap = { version = "4", features = ["derive"] }
+[workspace.dependencies]
+common = { package = "nexus-common", path = "src/common" }
+clap = { version = "4", features = ["derive", "env"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "registry"] }
+tempfile = "3"                 # dev tools never go in [dependencies]
 
-[target.'cfg(windows)'.dependencies]
-enable-ansi-support = "0.2"
-
-[dev-dependencies]
-tempfile = "3"                # dev tools never go in [dependencies]
-
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
@@ -39,7 +29,3 @@ module_name_repetitions = "allow"
 lto = true
 codegen-units = 1
 strip = true
-
-[package.metadata.deb]
-section = "utils"
-priority = "optional"

@@ -7,7 +7,9 @@ use std::process::ExitCode;
 
 use clap::{ArgAction, Args, CommandFactory, Parser, Subcommand};
 
-use crate::{VERSION, config::logger};
+use common::logger;
+
+use crate::VERSION;
 
 /// Top-level help. The command list is written by hand because clap puts the long name first; the
 /// help test pins it.
@@ -25,11 +27,11 @@ Options:
 {options}
 ";
 
-/// Parsed command line of `nexus_api`.
+/// Parsed command line of `nexus_cli`.
 #[derive(Debug, Parser)]
 #[command(
     name = env!("CARGO_PKG_NAME"),
-    bin_name = "nexus_api",
+    bin_name = "nexus_cli",
     version = VERSION,
     about,
     disable_version_flag = true,
@@ -52,13 +54,13 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Show the status of this binary
-    #[command(short_flag = 's', override_usage = "nexus_api -s")]
+    #[command(short_flag = 's', override_usage = "nexus_cli -s")]
     Version,
     /// Update this binary by running the installer
     #[command(
         short_flag = 'u',
         visible_alias = "upgrade",
-        override_usage = "nexus_api -u [OPTIONS]"
+        override_usage = "nexus_cli -u [OPTIONS]"
     )]
     Update(UpdateArgs),
 }

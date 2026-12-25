@@ -42,21 +42,18 @@ pub fn home() -> PathBuf {
 
 /// Directory for databases.
 #[must_use]
-#[allow(dead_code, reason = "template helper for later layers")]
 pub fn db_dir() -> PathBuf {
     home().join("db")
 }
 
 /// Directory for caches.
 #[must_use]
-#[allow(dead_code, reason = "template helper for later layers")]
 pub fn cache_dir() -> PathBuf {
     home().join("cache")
 }
 
 /// Directory for log files.
 #[must_use]
-#[allow(dead_code, reason = "template helper for later layers")]
 pub fn log_dir() -> PathBuf {
     home().join("logs")
 }
@@ -73,7 +70,6 @@ fn create_under(home: &Path) -> io::Result<()> {
 /// # Errors
 ///
 /// Returns the I/O error of the first directory that cannot be created.
-#[allow(dead_code, reason = "no command creates the home yet")]
 pub fn ensure_dirs() -> io::Result<PathBuf> {
     let home = home();
     create_under(&home)?;

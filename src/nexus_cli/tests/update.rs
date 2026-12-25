@@ -5,7 +5,7 @@
 use std::{path::Path, process::Command};
 
 /// Command running `binary` with a controlled environment and the given installer.
-fn nexus_api(binary: &Path, args: &[&str], dir: &Path, installer: &str) -> Command {
+fn nexus_cli(binary: &Path, args: &[&str], dir: &Path, installer: &str) -> Command {
     let mut cmd = Command::new(binary);
     cmd.args(args)
         .env("NEXUS_API_HOME", dir.join("home"))
@@ -16,14 +16,14 @@ fn nexus_api(binary: &Path, args: &[&str], dir: &Path, installer: &str) -> Comma
 }
 
 fn built_binary() -> &'static Path {
-    Path::new(env!("CARGO_BIN_EXE_nexus_api"))
+    Path::new(env!("CARGO_BIN_EXE_nexus_cli"))
 }
 
 #[test]
 fn a_missing_local_installer_is_an_error() {
     let tmp = tempfile::tempdir().unwrap();
     let missing = tmp.path().join("missing-installer");
-    let out = nexus_api(
+    let out = nexus_cli(
         built_binary(),
         &["update"],
         tmp.path(),
@@ -42,7 +42,7 @@ fn a_missing_local_installer_is_an_error() {
 fn force_color_adds_ansi_codes_to_the_log_line() {
     let tmp = tempfile::tempdir().unwrap();
     let missing = tmp.path().join("missing-installer");
-    let out = nexus_api(
+    let out = nexus_cli(
         built_binary(),
         &["update"],
         tmp.path(),
@@ -63,7 +63,7 @@ mod unix {
         process::{Command, Output},
     };
 
-    use super::{built_binary, nexus_api};
+    use super::{built_binary, nexus_cli};
 
     /// Fake installer: records its arguments and environment, then exits with `FAKE_EXIT`.
     const FAKE: &str = r#"
@@ -74,7 +74,7 @@ exit "${FAKE_EXIT:-0}"
 
     struct Fixture {
         tmp: tempfile::TempDir,
-        /// A copy of the binary installed as `<prefix>/bin/nexus_api`.
+        /// A copy of the binary installed as `<prefix>/bin/nexus_cli`.
         binary: PathBuf,
         prefix: PathBuf,
         installer: PathBuf,
@@ -87,7 +87,7 @@ exit "${FAKE_EXIT:-0}"
             let prefix = root.join("my prefix");
             let bin = prefix.join("bin");
             fs::create_dir_all(&bin).unwrap();
-            let binary = bin.join("nexus_api");
+            let binary = bin.join("nexus_cli");
             // `cp` keeps this process from holding a write handle on the file it executes.
             let copied = Command::new("cp")
                 .arg(built_binary())
@@ -110,7 +110,7 @@ exit "${FAKE_EXIT:-0}"
         }
 
         fn run(&self, args: &[&str], installer: &str, exit: &str) -> Output {
-            nexus_api(&self.binary, args, self.tmp.path(), installer)
+            nexus_cli(&self.binary, args, self.tmp.path(), installer)
                 .env("RECORD", self.record())
                 .env("FAKE_EXIT", exit)
                 .env("NEXUS_API_UNINSTALL", "1")
@@ -181,7 +181,7 @@ exit "${FAKE_EXIT:-0}"
     #[test]
     fn a_binary_outside_a_bin_directory_passes_no_prefix() {
         let fixture = Fixture::new();
-        let binary = fixture.tmp.path().join("nexus_api");
+        let binary = fixture.tmp.path().join("nexus_cli");
         fs::rename(&fixture.binary, &binary).unwrap();
         let fixture = Fixture { binary, ..fixture };
         let out = fixture.run(&["update"], fixture.installer.to_str().unwrap(), "0");

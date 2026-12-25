@@ -9,14 +9,16 @@ use std::{
     process::ExitCode,
 };
 
-use crate::{VERSION, config::paths};
+use common::paths;
+
+use crate::VERSION;
 
 /// How the running binary was installed, judged by the directory that holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InstallKind {
-    /// The default prefix of the installers: `~/.local` or `%LOCALAPPDATA%\nexus_api`.
+    /// The default prefix of the installers: `~/.local` or `%LOCALAPPDATA%\nexus_cli`.
     UserPrefix,
-    /// The `.deb` (`/usr/bin`) or the `.msi` (`%ProgramFiles%\nexus-api\bin`).
+    /// The `.deb` (`/usr/bin`) or the `.msi` (`%ProgramFiles%\nexus-cli\bin`).
     SystemPackage,
     /// `cargo install`.
     Cargo,
@@ -49,8 +51,8 @@ fn install_dirs(windows: bool, var: impl Fn(&str) -> Option<OsString>) -> Instal
     let user_home = dir(if windows { "USERPROFILE" } else { "HOME" });
     let (user, system) = if windows {
         (
-            dir("LOCALAPPDATA").map(|d| d.join("nexus_api").join("bin")),
-            dir("ProgramFiles").map(|d| d.join("nexus-api").join("bin")),
+            dir("LOCALAPPDATA").map(|d| d.join("nexus_cli").join("bin")),
+            dir("ProgramFiles").map(|d| d.join("nexus-cli").join("bin")),
         )
     } else {
         (
@@ -166,7 +168,7 @@ mod tests {
     }
 
     fn exe_in(parts: &[&str]) -> PathBuf {
-        path(parts).join("nexus_api")
+        path(parts).join("nexus_cli")
     }
 
     fn dirs(windows: bool, vars: &[(&str, PathBuf)]) -> InstallDirs {
@@ -211,11 +213,11 @@ mod tests {
         );
         for (parent, kind) in [
             (
-                &["users", "U", "appdata", "local", "nexus_api", "bin"][..],
+                &["users", "U", "appdata", "local", "nexus_cli", "bin"][..],
                 InstallKind::UserPrefix,
             ),
             (
-                &["Program Files", "nexus-api", "bin"],
+                &["Program Files", "nexus-cli", "bin"],
                 InstallKind::SystemPackage,
             ),
             (&["Users", "u", ".cargo", "bin"], InstallKind::Cargo),
