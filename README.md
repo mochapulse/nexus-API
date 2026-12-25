@@ -40,7 +40,7 @@ test and manual run until the program is production-ready. Logs go to stderr as 
 nexus_api                       # listens on 0.0.0.0:47103, every interface
 nexus_api -b 0.0.0.0:8080       # or --bind, or the NEXUS_API_BIND variable
 curl http://127.0.0.1:47103/api/v1/health
-# {"status":"ok","version":"0.0.5","uptime_seconds":3}
+# {"status":"ok","version":"0.0.6","uptime_seconds":3}
 ```
 
 There is no authentication yet: anyone who can reach the port can call it, so keep it off untrusted
